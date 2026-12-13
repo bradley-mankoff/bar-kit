@@ -1,0 +1,25 @@
+{
+  "cases": [
+    { "direction": "up", "seconds": 0, "text": "0s" },
+    { "direction": "up", "seconds": 42, "text": "42s" },
+    { "direction": "up", "seconds": 59, "text": "59s" },
+    { "direction": "up", "seconds": -5, "text": "0s" },
+    { "direction": "up", "seconds": 60, "text": "1m" },
+    { "direction": "up", "seconds": 240, "text": "4m" },
+    { "direction": "up", "seconds": 299, "text": "4m" },
+    { "direction": "up", "seconds": 3599, "text": "59m" },
+    { "direction": "up", "seconds": 3600, "text": "1h0m" },
+    { "direction": "up", "seconds": 3840, "text": "1h4m" },
+    { "direction": "up", "seconds": 86399, "text": "23h59m" },
+    { "direction": "up", "seconds": 86400, "text": "1d0h" },
+    { "direction": "up", "seconds": 183600, "text": "2d3h" },
+    { "direction": "down", "seconds": 0, "text": "in 0s" },
+    { "direction": "down", "seconds": 42, "text": "in 42s" },
+    { "direction": "down", "seconds": -5, "text": "in 0s" },
+    { "direction": "down", "seconds": 60, "text": "in 1m" },
+    { "direction": "down", "seconds": 3599, "text": "in 59m" },
+    { "direction": "down", "seconds": 3600, "text": "in 1h0m" },
+    { "direction": "down", "seconds": 11520, "text": "in 3h12m" },
+    { "direction": "down", "seconds": 183600, "text": "in 2d3h" }
+  ]
+}
