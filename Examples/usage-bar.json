@@ -1,0 +1,164 @@
+{
+  "schema": "bar-snapshot/1",
+  "source": "usage-bar",
+  "title": "Usage",
+  "generatedAt": "2026-12-13T18:00:00Z",
+  "refreshSeconds": 60,
+  "label": {
+    "text": "12% · 40%"
+  },
+  "sections": [
+    {
+      "kind": "meters",
+      "id": "claude",
+      "title": "Claude",
+      "subtitle": "Max plan",
+      "items": [
+        {
+          "id": "five_hour",
+          "name": "5 Hour",
+          "fraction": 0.12,
+          "value": {
+            "text": "12% used",
+            "value": 12,
+            "unit": "%",
+            "color": "green"
+          },
+          "resetsAt": "2026-12-13T21:12:00Z"
+        },
+        {
+          "id": "seven_day",
+          "name": "Weekly",
+          "fraction": 0.4,
+          "value": {
+            "text": "40% used",
+            "value": 40,
+            "unit": "%",
+            "color": "green"
+          },
+          "resetsAt": "2026-12-20T18:00:00Z"
+        }
+      ]
+    },
+    {
+      "kind": "figures",
+      "id": "claude-five-hour-reset",
+      "items": [
+        {
+          "id": "five-hour-reset",
+          "name": "5 Hour reset",
+          "value": {
+            "text": "in 3h12m",
+            "until": "2026-12-13T21:12:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "meters",
+      "id": "opencode-go",
+      "title": "OpenCode Go",
+      "items": [
+        {
+          "id": "rolling",
+          "name": "5 Hour",
+          "fraction": 0.04,
+          "value": {
+            "text": "4% used",
+            "value": 4,
+            "unit": "%",
+            "color": "green"
+          },
+          "resetsAt": "2026-12-13T19:30:00Z"
+        },
+        {
+          "id": "weekly",
+          "name": "Weekly",
+          "fraction": 0.18,
+          "value": {
+            "text": "18% used",
+            "value": 18,
+            "unit": "%",
+            "color": "green"
+          },
+          "resetsAt": "2026-12-18T18:00:00Z"
+        },
+        {
+          "id": "monthly",
+          "name": "Monthly",
+          "fraction": null,
+          "value": {
+            "text": "Unavailable",
+            "value": null
+          }
+        }
+      ]
+    },
+    {
+      "kind": "meters",
+      "id": "codex:seat@example.com",
+      "title": "Codex",
+      "subtitle": "seat@example.com",
+      "items": [
+        {
+          "id": "primary_window",
+          "name": "5 Hour",
+          "fraction": 0.62,
+          "value": {
+            "text": "62% used",
+            "value": 62,
+            "unit": "%",
+            "color": "orange"
+          },
+          "resetsAt": "2026-12-13T20:05:00Z"
+        },
+        {
+          "id": "secondary_window",
+          "name": "Weekly",
+          "fraction": 0.31,
+          "value": {
+            "text": "31% used",
+            "value": 31,
+            "unit": "%",
+            "color": "green"
+          },
+          "resetsAt": "2026-12-19T18:00:00Z"
+        }
+      ]
+    },
+    {
+      "kind": "meters",
+      "id": "openrouter",
+      "title": "OpenRouter",
+      "subtitle": "credits",
+      "items": [
+        {
+          "id": "balance",
+          "name": "Balance",
+          "fraction": 0.28,
+          "value": {
+            "text": "$18.00 left of $25.00",
+            "value": 18,
+            "color": "green"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "links",
+      "items": [
+        {
+          "id": "openai-status",
+          "title": "OpenAI status",
+          "url": "https://status.openai.com"
+        },
+        {
+          "id": "anthropic-status",
+          "title": "Anthropic status",
+          "subtitle": "Claude services",
+          "url": "https://status.anthropic.com"
+        }
+      ]
+    }
+  ]
+}
