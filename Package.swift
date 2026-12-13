@@ -4,7 +4,8 @@ import PackageDescription
 // bar-kit: the shared Swift package behind the three menu bar apps (usage-bar,
 // archon-bar, memory-bar). BarSnapshot is Foundation only, so a Bar's
 // <source>-snapshot command can link it alone and start without SwiftUI.
-// BarKitUI is the SwiftUI renderer, filled in by later Beads.
+// BarKitUI is the SwiftUI renderer: a model object a Bar hands each new
+// Snapshot to, the menu bar Label view, and the Popup view.
 let package = Package(
     name: "bar-kit",
     platforms: [.macOS(.v13)],
@@ -18,6 +19,13 @@ let package = Package(
         .testTarget(
             name: "BarSnapshotTests", dependencies: ["BarSnapshot"],
             path: "Tests/BarSnapshotTests"
+        ),
+        // The renderer seam: these tests cross the interfaces a Bar crosses —
+        // the model it hands Snapshots to, the Label image MenuBarExtra
+        // draws, and the Popup rendered to an image.
+        .testTarget(
+            name: "BarKitUITests", dependencies: ["BarKitUI"],
+            path: "Tests/BarKitUITests"
         ),
         // The build is its own seam: these tests build the package with only the
         // Command Line Tools, so a source that uses a SwiftUI macro fails there.
