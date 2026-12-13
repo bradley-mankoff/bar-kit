@@ -22,5 +22,8 @@ let package = Package(
         // The build is its own seam: these tests build the package with only the
         // Command Line Tools, so a source that uses a SwiftUI macro fails there.
         .testTarget(name: "CommandLineToolsTests", path: "Tests/CommandLineToolsTests"),
+        // The install seam: these tests run the shared install script on a
+        // temporary Mac with stand-ins for swift, codesign and launchctl.
+        .testTarget(name: "InstallTests", path: "Tests/InstallTests"),
     ]
 )

@@ -1,1 +1,60 @@
 # bar-kit
+
+bar-kit is the shared Swift package behind the three menu bar apps — usage-bar, archon-bar and memory-bar, called Bars in this repository. Each Bar describes everything it shows as one Bar Snapshot value, bar-kit draws that value in the menu bar, and the Factory's status page draws the same Snapshot file, so the menu and the page can never drift apart.
+
+This README is for a Bar's Manager adopting bar-kit. It covers the dependency, handing Snapshots to the renderer, the Snapshot file and the refresh schedule, and calling the shared install script.
+
+## Depend on bar-kit by release tag
+
+bar-kit is public under the MIT licence, and a Bar depends on a numbered release tag rather than a branch, so a Bar builds the same bar-kit code every time. In the Bar's `Package.swift`, add bar-kit to the package dependencies and link both library products into the app target:
+
+```swift
+.package(url: "https://github.com/bradley-mankoff/bar-kit", from: "0.1.0"),
+```
+
+```swift
+.target(
+    name: "MemoryBar",
+    dependencies: [
+        .product(name: "BarSnapshot", package: "bar-kit"),
+        .product(name: "BarKitUI", package: "bar-kit"),
+    ]
+)
+```
+
+`BarSnapshot` is Foundation only, so a Bar's `<source>-snapshot` command links that product alone and starts without SwiftUI. `BarKitUI` is the SwiftUI renderer, and it builds with only Apple's Command Line Tools installed, so installing a Bar never needs Xcode.
+
+## Hand Snapshots to the renderer
+
+The Bar builds one `Snapshot` value after each refresh — the same value it publishes to the status page — and hands each new value to the BarKitUI renderer's model object. The renderer draws the value's Label in the menu bar and its Sections in the Popup. The Bar formats every figure itself and the renderer never formats a number; the one exception is a Ticking time, whose text each renderer rebuilds from the instant the Snapshot carries. A Snapshot must never contain a password, token or account key, because the status page reads the same file.
+
+The renderer also tells the Bar when its Popup opens and closes, and it calls the one action handler the Bar passes in when a person presses a button, follows a link or sends a reply from the Popup. Refresh and Quit stay the Bar's own footer buttons, drawn under the Popup by the Bar's app.
+
+## Save the Snapshot file and follow the schedule
+
+After each refresh, the Bar saves its Snapshot whole to `~/.local/state/bars/<source>.json`, written beside the file and then renamed over it, so a reader never sees half a document. The name has to be the Bar's Source: `usage-bar`, `archon-bar` or `memory-bar`.
+
+A Bar refreshes every 15 seconds while someone is Looking and every 60 seconds otherwise. Looking means the Bar's Popup is open, or the status page has touched `~/.local/state/bars/<source>.wanted` in the last minute while one of its pages is open. The Bar refreshes at once when Looking starts, and not at all while the displays sleep. A Bar may refresh its cheap Label figure more often than this, but the Snapshot file follows this schedule.
+
+## Install through the shared script
+
+bar-kit carries one POSIX shell install script, `scripts/install-bar.sh`, which does the careful install each Bar used to carry alone: it builds in release, replaces the binary only when the build changed, writes the app's Info.plist with `LSUIElement` so the app has no Dock icon, signs the app ad hoc, writes the login job with the login shell's PATH, then stops the old job, waits for launchd to let it go, and starts the new one.
+
+A Bar keeps a short install.sh of its own that resolves bar-kit and runs the shared script from the bar-kit checkout SwiftPM resolved, passing its app name, its login job label (which is also its bundle identifier), the older installs to remove, and any command names to copy into `~/.local/bin`:
+
+```sh
+#!/bin/sh
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+swift package resolve --package-path "$here"
+bar_kit=$here/.build/checkouts/bar-kit
+exec "$bar_kit/scripts/install-bar.sh" MemoryBar com.bradley-mankoff.memorybar "$here" \
+  --remove-old com.bradley-mankoff.oldmemorybar OldMemoryBar.app \
+  --command memory-bar-snapshot
+```
+
+The app name has to be the Bar's executable product name, because the script installs the built product with that name. Each `--remove-old` names an older install by its login job label and its app; the script stops that job and deletes its plist and app only after the build has succeeded, so a Mac that cannot build keeps the app it has. Each `--command` names a built product, such as `<source>-snapshot`, to copy into `~/.local/bin`. Running the Bar's install.sh again when nothing changed changes nothing and does not restart the running app.
+
+## Example snapshots
+
+The `Examples` folder holds one Snapshot file per Source, holding no real account data. A Bar's Manager can read the matching file to see the shape its own Snapshot needs, and both renderers test against these files. The words the project uses — Bar, Source, Label, Popup, Section, Ticking time, Looking — are defined in `GLOSSARY.md`.
