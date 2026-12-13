@@ -14,6 +14,11 @@ import BarKitUI
 final class BarKitUITests: XCTestCase {
     private var cancellables: Set<AnyCancellable> = []
 
+    /// The path of the "run-1" item the Action and expansion tests put in
+    /// a Snapshot's first Section, named once instead of spelling the
+    /// same section-and-ids pair into every test that presses it.
+    private let firstRunPath = GroupItemPath(sectionIndex: 0, itemIds: ["run-1"])
+
     override func tearDown() {
         cancellables.removeAll()
         super.tearDown()
@@ -159,6 +164,280 @@ final class BarKitUITests: XCTestCase {
         XCTAssertEqual(labelChanges, 0, "Popup open/close publishes on the Snapshot model, not on the Label the menu bar view watches")
     }
 
+    // MARK: - The searchable list seam
+
+    func testSearchingAListFiltersRowsCaseInsensitivelyOnItsSearchColumnKeepingTheBarsOrder() {
+        let list = makeProcessList()
+        let model = makeModelWithListSection(list)
+
+        model.setSearchText("SAF", for: list)
+
+        XCTAssertEqual(
+            model.visibleRows(in: list).map(\.id), ["101", "103"],
+            "typing filters case-insensitively on the searchColumn, in the order the Bar sent the rows"
+        )
+    }
+
+    func testSearchingAListDoesNotMatchTextInAnotherColumn() {
+        let list = makeProcessList()
+        let model = makeModelWithListSection(list)
+
+        model.setSearchText("1.2", for: list)
+
+        XCTAssertEqual(
+            model.visibleRows(in: list).map(\.id), [],
+            "a word that only appears in another column does not match: the search is on the named column only"
+        )
+    }
+
+    func testClearingAListsSearchFieldShowsEveryRowAgain() {
+        let list = makeProcessList()
+        let model = makeModelWithListSection(list)
+        model.setSearchText("SAF", for: list)
+
+        model.setSearchText("", for: list)
+
+        XCTAssertEqual(
+            model.visibleRows(in: list).map(\.id), ["101", "102", "103"],
+            "clearing the Search field shows every row again, in the Bar's order"
+        )
+    }
+
+    func testSearchingAListOfAboutAThousandRowsFindsItsMatches() {
+        var rows = (0..<1_000).map { index in
+            ListRow(id: "\(index)", cells: [
+                "name": SnapshotValue(text: "process-\(index)"),
+                "footprint": SnapshotValue(text: "1 MB")
+            ])
+        }
+        rows[777] = ListRow(id: "777", cells: [
+            "name": SnapshotValue(text: "NeedleApp"),
+            "footprint": SnapshotValue(text: "1 MB")
+        ])
+        let list = ListSection(
+            id: "processes", searchable: true, searchColumn: "name",
+            columns: [ListColumn(id: "name", title: "Process Name")], rows: rows
+        )
+        let model = makeModelWithListSection(list)
+
+        model.setSearchText("needle", for: list)
+
+        XCTAssertEqual(model.visibleRows(in: list).map(\.id), ["777"], "one process is found among about 1,000 rows")
+    }
+
+    func testAListThatIsNotSearchableShowsEveryRow() {
+        let list = ListSection(
+            id: "plain", searchable: false, searchColumn: "name",
+            columns: [ListColumn(id: "name", title: "Name")],
+            rows: [ListRow(id: "1", cells: ["name": SnapshotValue(text: "Alpha")])]
+        )
+        let model = makeModelWithListSection(list)
+
+        model.setSearchText("zzz", for: list)
+
+        XCTAssertEqual(model.visibleRows(in: list).map(\.id), ["1"], "a list the Bar did not mark searchable is never filtered")
+    }
+
+    // MARK: - The Action handler seam
+
+    func testPressingAButtonActionCallsTheBarsHandlerWithTheItemAndActionIds() {
+        var requests: [BarActionRequest] = []
+        let model = BarSnapshotModel(actionHandler: { request in
+            requests.append(request)
+            return nil
+        })
+        let item = GroupItem(id: "run-1", title: "factory \u{00B7} fac-1")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+
+        XCTAssertEqual(requests, [BarActionRequest(itemId: "run-1", actionId: "approve")], "a button calls the one handler the Bar passed in, with the item id and the action id and no text")
+        XCTAssertNil(model.actionErrorMessage, "a handler that reports no failure leaves no sentence to show")
+    }
+
+    func testAReplyActionFirstAsksForOneLineAndThenPassesItToTheHandler() {
+        var requests: [BarActionRequest] = []
+        let model = BarSnapshotModel(actionHandler: { request in
+            requests.append(request)
+            return nil
+        })
+        let item = GroupItem(id: "run-1", title: "factory \u{00B7} fac-1")
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply, prompt: "What should change?")
+
+        model.activate(sendBack, on: item, at: firstRunPath)
+
+        XCTAssertEqual(model.pendingReply, BarPendingReply(itemId: "run-1", path: firstRunPath, actionId: "send-back", prompt: "What should change?"), "a reply first asks for one line, on its item at its path, with the Snapshot's prompt")
+        XCTAssertEqual(requests, [], "the handler is not called until the person sends the line")
+
+        model.setReplyText("Please add a screenshot.")
+        model.submitReply()
+
+        XCTAssertEqual(requests, [BarActionRequest(itemId: "run-1", actionId: "send-back", text: "Please add a screenshot.")], "sending passes the typed line to the handler with the item id and action id")
+        XCTAssertNil(model.pendingReply, "sending closes the reply field")
+    }
+
+    func testCancellingAReplyClosesItWithoutCallingTheHandler() {
+        var requests: [BarActionRequest] = []
+        let model = BarSnapshotModel(actionHandler: { request in
+            requests.append(request)
+            return nil
+        })
+        let item = GroupItem(id: "run-1", title: "Run")
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply)
+
+        model.activate(sendBack, on: item, at: firstRunPath)
+        model.setReplyText("Never mind")
+        model.cancelReply()
+
+        XCTAssertNil(model.pendingReply, "cancelling closes the reply field")
+        XCTAssertEqual(requests, [], "cancelling never reaches the handler")
+    }
+
+    func testALinkActionOpensItsAddressWithoutCallingTheHandler() {
+        var requests: [BarActionRequest] = []
+        var opened: [URL] = []
+        let model = BarSnapshotModel(
+            actionHandler: { request in requests.append(request); return nil },
+            openURL: { opened.append($0) }
+        )
+        let item = GroupItem(id: "run-1", title: "Run")
+        let openRun = SnapshotAction(id: "open-run", label: "Open this Run", kind: .link, url: URL(string: "https://example.invalid/runs/run-1")!)
+
+        model.activate(openRun, on: item, at: firstRunPath)
+
+        XCTAssertEqual(opened, [URL(string: "https://example.invalid/runs/run-1")!], "a link opens its address")
+        XCTAssertEqual(requests, [], "a link is opened, not handed to the Bar's handler")
+    }
+
+    func testAFailedActionShowsTheOnePlainSentenceTheHandlerReturns() {
+        let model = BarSnapshotModel(actionHandler: { _ in
+            "That Run has already landed, so it cannot be approved."
+        })
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+
+        XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be approved.", "the Popup shows the handler's one plain sentence")
+    }
+
+    func testARefreshDoesNotClearAFailedActionsSentence() {
+        let snapshot = makeSnapshot(title: "Archon", label: SnapshotLabel(text: "1"))
+        let model = BarSnapshotModel(
+            snapshot: snapshot,
+            actionHandler: { _ in "That Run has already landed, so it cannot be approved." }
+        )
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+        model.activate(approve, on: item, at: firstRunPath)
+        XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be approved.")
+
+        // The Popup refreshes every 15 seconds while it is open; the next
+        // reading must not wipe the sentence the person has not read yet.
+        model.setSnapshot(makeSnapshot(title: "Archon, refreshed", label: SnapshotLabel(text: "1")))
+
+        XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be approved.", "a refresh keeps a failed Action's sentence until it is dismissed or the next Action supersedes it")
+    }
+
+    func testASuccessfulActionAfterAFailureClearsItsSentence() {
+        var shouldFail = true
+        let model = BarSnapshotModel(actionHandler: { _ in shouldFail ? "No." : nil })
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+        shouldFail = false
+        model.activate(approve, on: item, at: firstRunPath)
+
+        XCTAssertNil(model.actionErrorMessage, "the next Action replaces the failure sentence")
+    }
+
+    func testOpeningAndClosingAGroupItemInPlaceByItsPath() {
+        let child = GroupItem(id: "work", title: "work")
+        let run = GroupItem(id: "run-1", title: "Run", children: [child])
+        let model = BarSnapshotModel(snapshot: makeSnapshot(
+            source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
+            sections: [.groups(GroupsSection(items: [run]))]
+        ))
+        let childPath = GroupItemPath(sectionIndex: 0, itemIds: ["run-1", "work"])
+        XCTAssertFalse(model.isExpanded(at: firstRunPath), "a group item starts closed")
+        model.toggleExpanded(at: firstRunPath)
+        XCTAssertTrue(model.isExpanded(at: firstRunPath), "toggling opens the item in place")
+        model.toggleExpanded(at: childPath)
+        XCTAssertTrue(model.isExpanded(at: childPath), "a nested child opens independently of its parent")
+        model.toggleExpanded(at: firstRunPath)
+        XCTAssertFalse(model.isExpanded(at: firstRunPath), "toggling again closes the item")
+    }
+
+    func testOpeningOneRunsWorkNodeDoesNotOpenTheOtherRunsWorkNode() throws {
+        // archon-bar's Example repeats the child id "work": one under
+        // run-example-working and one under run-example-done-node, both in
+        // the second Section. Bare ids cannot tell them apart; paths can.
+        let model = BarSnapshotModel(snapshot: try exampleSnapshot("archon-bar"))
+        let workingWork = GroupItemPath(sectionIndex: 1, itemIds: ["run-example-working", "work"])
+        let doneWork = GroupItemPath(sectionIndex: 1, itemIds: ["run-example-done-node", "work"])
+
+        model.toggleExpanded(at: workingWork)
+
+        XCTAssertTrue(model.isExpanded(at: workingWork), "toggling opens that work node")
+        XCTAssertFalse(model.isExpanded(at: doneWork), "the other Run's work node, with the same id, stays closed")
+    }
+
+    func testAReplyIsPendingOnlyOnTheWorkNodeItWasPressedOn() throws {
+        let snapshot = try exampleSnapshot("archon-bar")
+        let model = BarSnapshotModel(snapshot: snapshot, actionHandler: { _ in nil })
+        guard case .groups(let working) = snapshot.sections[1],
+              let doneRun = working.items.last,
+              let work = doneRun.children?.first
+        else { return XCTFail("archon-bar's Example has a second working Run with a work node") }
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply, prompt: "What should change?")
+
+        model.activate(sendBack, on: work, at: GroupItemPath(sectionIndex: 1, itemIds: ["run-example-done-node", "work"]))
+
+        XCTAssertEqual(
+            model.pendingReply,
+            BarPendingReply(itemId: "work", path: GroupItemPath(sectionIndex: 1, itemIds: ["run-example-done-node", "work"]), actionId: "send-back", prompt: "What should change?"),
+            "the reply field belongs to the pressed work node at its path, not to the other Run's work node with the same id"
+        )
+    }
+
+    func testARefreshDoesNotClearAReplyThatFailedToSend() {
+        let item = GroupItem(id: "run-1", title: "Run")
+        let snapshot = makeSnapshot(
+            source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
+            sections: [.groups(GroupsSection(items: [item]))]
+        )
+        let model = BarSnapshotModel(
+            snapshot: snapshot,
+            actionHandler: { _ in "That Run has already landed, so it cannot be sent back." }
+        )
+        let path = firstRunPath
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply)
+        model.activate(sendBack, on: item, at: path)
+        model.setReplyText("Please add a screenshot.")
+        model.submitReply()
+        XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be sent back.")
+        XCTAssertEqual(model.pendingReply?.path, path, "a failed reply stays open so the line can be sent again")
+
+        model.setSnapshot(snapshot)
+
+        XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be sent back.", "a refresh does not clear the sentence of a reply that failed to send")
+        XCTAssertEqual(model.pendingReply?.path, path, "and the reply field stays open on its item")
+        XCTAssertEqual(model.replyText, "Please add a screenshot.", "and the typed line is still there")
+    }
+
+    func testOnlyPerformableActionsAreAvailableWithoutAHandler() {
+        let model = BarSnapshotModel()
+
+        XCTAssertEqual(model.availableActions(on: runItemWithEveryKindOfAction()).map(\.id), ["open-run"], "with no handler passed in, button and reply Actions are not offered, and neither is a link with no address")
+    }
+
+    func testALinkWithNoAddressIsNotAvailableEvenWithAHandler() {
+        let model = BarSnapshotModel(actionHandler: { _ in nil })
+
+        XCTAssertEqual(model.availableActions(on: runItemWithEveryKindOfAction()).map(\.id), ["approve", "send-back", "open-run"], "a handler makes buttons and replies available, but a link with no address is never offered")
+    }
+
     // MARK: - Ticking times
 
     func testTickingTimesAreRedrawnEvery15Seconds() {
@@ -228,6 +507,7 @@ final class BarKitUITests: XCTestCase {
         for source in ["usage-bar", "archon-bar", "memory-bar"] {
             let snapshot = try exampleSnapshot(source)
             let model = BarSnapshotModel(snapshot: snapshot)
+            expandEveryGroupItem(in: model)
             let popup = BarPopupView(model: model) {
                 Button("Refresh") {}
                 Button("Quit") {}
@@ -271,6 +551,28 @@ final class BarKitUITests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testThePopupDrawsAnOpenedReplyFieldAndAFailedActionSentence() throws {
+        let snapshot = try exampleSnapshot("archon-bar")
+        let model = BarSnapshotModel(snapshot: snapshot, actionHandler: { _ in
+            "That Run has already landed, so it cannot be approved."
+        })
+        expandEveryGroupItem(in: model)
+        guard case .groups(let waiting) = snapshot.sections[0],
+              let waitingItem = waiting.items.first,
+              let approve = waitingItem.actions?.first(where: { $0.id == "approve" }),
+              let sendBack = waitingItem.actions?.first(where: { $0.id == "send-back" })
+        else { return XCTFail("archon-bar's Example has a waiting Run with approve and send-back Actions") }
+
+        let waitingPath = GroupItemPath(sectionIndex: 0, itemIds: [waitingItem.id])
+        model.activate(approve, on: waitingItem, at: waitingPath)
+        model.activate(sendBack, on: waitingItem, at: waitingPath)
+        model.setReplyText("Please add a screenshot.")
+
+        let renderer = ImageRenderer(content: BarPopupView(model: model))
+        XCTAssertNotNil(renderer.nsImage, "the Popup draws opened groups, their Actions, the reply field and the failure sentence")
+    }
+
     // MARK: - Helpers
 
     /// The Examples folder at the package root, as the BarSnapshot tests read it.
@@ -300,6 +602,54 @@ final class BarKitUITests: XCTestCase {
             .store(in: &cancellables)
         body()
         return changes
+    }
+
+    /// Opens every group item that has children, nested, so the smoke render
+    /// draws the children and the Actions a closed item would hide.
+    private func expandEveryGroupItem(in model: BarSnapshotModel) {
+        guard let snapshot = model.snapshot else { return }
+        for (sectionIndex, section) in snapshot.sections.enumerated() {
+            guard case .groups(let groups) = section else { continue }
+            func open(_ item: GroupItem, ancestors: [String]) {
+                let path = GroupItemPath(sectionIndex: sectionIndex, itemIds: ancestors + [item.id])
+                if item.children?.isEmpty == false { model.toggleExpanded(at: path) }
+                item.children?.forEach { open($0, ancestors: path.itemIds) }
+            }
+            groups.items.forEach { open($0, ancestors: []) }
+        }
+    }
+
+    private func makeModelWithListSection(_ list: ListSection) -> BarSnapshotModel {
+        BarSnapshotModel(snapshot: makeSnapshot(
+            source: "memory-bar", title: "Memory",
+            label: SnapshotLabel(text: "47G"),
+            sections: [.list(list)]
+        ))
+    }
+
+    /// One searchable process list, as memory-bar's Example sends it.
+    private func makeProcessList() -> ListSection {
+        ListSection(
+            id: "processes", title: "Processes", searchable: true, searchColumn: "name",
+            note: "Sizes approximate",
+            columns: [ListColumn(id: "name", title: "Process Name"), ListColumn(id: "footprint", title: "Memory footprint", align: "right")],
+            rows: [
+                ListRow(id: "101", cells: ["name": SnapshotValue(text: "Safari Web Content"), "footprint": SnapshotValue(text: "1.2 GB")]),
+                ListRow(id: "102", cells: ["name": SnapshotValue(text: "WindowServer"), "footprint": SnapshotValue(text: "812.4 MB")]),
+                ListRow(id: "103", cells: ["name": SnapshotValue(text: "safari"), "footprint": SnapshotValue(text: "240.0 MB")])
+            ]
+        )
+    }
+
+    /// One Run carrying a button, a reply, a link with an address and a
+    /// link without one, so the availability tests read the same item.
+    private func runItemWithEveryKindOfAction() -> GroupItem {
+        GroupItem(id: "run-1", title: "Run", actions: [
+            SnapshotAction(id: "approve", label: "Approve", kind: .button),
+            SnapshotAction(id: "send-back", label: "Send back", kind: .reply),
+            SnapshotAction(id: "open-run", label: "Open this Run", kind: .link, url: URL(string: "https://example.invalid/runs/run-1")!),
+            SnapshotAction(id: "nowhere", label: "Nowhere", kind: .link)
+        ])
     }
 
     private func makeSnapshot(

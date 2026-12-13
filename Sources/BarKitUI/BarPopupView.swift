@@ -8,10 +8,18 @@ import BarSnapshot
 ///
 /// Figures, meters (fraction bar in the value's Color, its text, its reset
 /// Ticking time and its note), links and notices are drawn here; a missing
-/// figure shows its plain text ("Unavailable") rather than vanishing. The
-/// `list` and `groups` kinds and the Actions on group items come in a later
-/// Bead (bar-kit-ssb.1.5); until then this view skips them, as it skips any
-/// Section kind it does not know, without failing.
+/// figure shows its plain text ("Unavailable") rather than vanishing.
+/// A `list` draws its columns aligned as the Bar sent them and its rows in
+/// the Bar's order, lazily, with a Search field when it is searchable and
+/// its note under it. A `groups` item with children opens and closes in
+/// place, nested, showing its working and waiting Ticking times and
+/// its Actions: a button calls the Bar's handler through the model, a
+/// reply first asks for one line under the item, and a link opens its
+/// address. A failed Action's one plain sentence shows under the
+/// scrolling body, above the footer, so it is seen wherever the person
+/// has scrolled to. The interaction state behind all of this — search text, open
+/// items, the pending reply — lives on the model (see `BarSnapshotModel`),
+/// so this view only draws it and calls across the same seam.
 ///
 /// Ticking times are rebuilt from their instants on a timeline redrawn
 /// every 15 seconds, in the one shared wording (see `TickingText`).
@@ -63,8 +71,8 @@ public struct BarPopupView<Footer: View>: View {
                     if let snapshot = model.snapshot {
                         ForEach(
                             Array(snapshot.sections.enumerated()), id: \.offset
-                        ) { _, section in
-                            sectionView(section, at: now)
+                        ) { sectionIndex, section in
+                            sectionView(section, sectionIndex: sectionIndex, at: now)
                         }
                     }
                 }
@@ -74,6 +82,24 @@ public struct BarPopupView<Footer: View>: View {
             .frame(width: Self.width)
             .frame(maxHeight: Self.maximumHeight)
             .fixedSize(horizontal: false, vertical: true)
+            // Outside the scrolling body, so a failed Action's sentence is
+            // seen wherever the person has scrolled to, until dismissed.
+            if let message = model.actionErrorMessage {
+                HStack(alignment: .top, spacing: 6) {
+                    Text(message)
+                        .font(.callout)
+                        .foregroundColor(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(action: { model.dismissActionError() }) {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Dismiss")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(width: Self.width)
+            }
             Divider()
             footerRow()
         }
@@ -96,7 +122,7 @@ public struct BarPopupView<Footer: View>: View {
     // MARK: - Sections
 
     @ViewBuilder
-    private func sectionView(_ section: SnapshotSection, at now: Date) -> some View {
+    private func sectionView(_ section: SnapshotSection, sectionIndex: Int, at now: Date) -> some View {
         switch section {
         case .figures(let figures):
             VStack(alignment: .leading, spacing: 4) {
@@ -152,12 +178,191 @@ public struct BarPopupView<Footer: View>: View {
                     .foregroundColor(notice.color?.color ?? .primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-        case .list, .groups:
-            // Searchable lists and expanding groups, with their Actions, are
-            // drawn by the next Bead (bar-kit-ssb.1.5). Until then they are
-            // skipped here, as any unknown kind is, without failing.
-            EmptyView()
+        case .list(let list):
+            listSectionView(list, section: section, at: now)
+        case .groups(let groups):
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader(section)
+                ForEach(groups.items) { item in
+                    groupItemView(
+                        item,
+                        path: GroupItemPath(sectionIndex: sectionIndex, itemIds: [item.id]),
+                        at: now
+                    )
+                }
+            }
         }
+    }
+
+    // MARK: - Lists
+
+    /// One `list` Section: a Search field when searchable, the column
+    /// headings aligned as the Bar named them, then the rows the model
+    /// keeps — in the Bar's order, filtered on the search column as the
+    /// person types — drawn lazily so a list of about 1,000 rows stays
+    /// responsive, and the list's note under it. A cell with no value
+    /// shows its plain text ("Unavailable").
+    private func listSectionView(_ list: ListSection, section: SnapshotSection, at now: Date) -> some View {
+        // Read once per drawing: filtering a list of about 1,000 rows two
+        // or three times for the rows, the Search text and the empty check
+        // would redo the same work for one frame.
+        let rows = model.visibleRows(in: list)
+        let searchText = model.searchText(for: list)
+        // One alignment per column for this drawing, shared by the headings
+        // and every row's cells, rather than re-reading each column's word
+        // for every cell.
+        let columnAlignments = list.columns.map { ColumnAlignment(align: $0.align) }
+        return VStack(alignment: .leading, spacing: 4) {
+            sectionHeader(section)
+            // A searchable list with no search column has nothing to filter
+            // on, so it draws no Search field that could never filter.
+            if list.searchable, list.searchColumn != nil {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField(
+                        "Search",
+                        text: Binding(
+                            get: { model.searchText(for: list) },
+                            set: { model.setSearchText($0, for: list) }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                }
+            }
+            HStack(spacing: 12) {
+                ForEach(Array(list.columns.enumerated()), id: \.element.id) { columnIndex, column in
+                    Text(column.title)
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: columnAlignments[columnIndex].alignment)
+                }
+            }
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(rows) { row in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        ForEach(Array(list.columns.enumerated()), id: \.element.id) { columnIndex, column in
+                            Text(row.cells[column.id]?.displayedText(at: now) ?? "Unavailable")
+                                .font(.callout)
+                                .monospacedDigit()
+                                .multilineTextAlignment(columnAlignments[columnIndex].textAlignment)
+                                .frame(maxWidth: .infinity, alignment: columnAlignments[columnIndex].alignment)
+                        }
+                    }
+                }
+                if list.searchable, list.searchColumn != nil, !searchText.isEmpty,
+                   rows.isEmpty {
+                    Text("No matches")
+                        .font(.callout)
+                        .foregroundColor(.secondary)
+                }
+            }
+            if let note = list.note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Groups and their Actions
+
+    /// One group item, and recursively its children when it is open: title
+    /// and subtitle, the working Ticking time against its waiting time,
+    /// and its Actions — and, for the item a reply is pending on, the
+    /// one-line field the reply asks for. The item's tags are not drawn:
+    /// they exist so the status page can group Runs, and the person in
+    /// the Popup never needs the raw `bead: … · pane: …` line. A child
+    /// whose own children are open shows them nested under it, indented
+    /// under their parent.
+    // AnyView rather than some View: this row recurses into its children,
+    // and Swift cannot infer an opaque type that names itself.
+    private func groupItemView(_ item: GroupItem, path: GroupItemPath, at now: Date) -> AnyView {
+        let children = item.children ?? []
+        // Only Actions the Popup can perform are drawn: a link with no
+        // address, or a button or reply with no handler, would be a button
+        // that does nothing.
+        let actions = model.availableActions(on: item)
+        let expanded = model.isExpanded(at: path)
+        return AnyView(VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if !children.isEmpty {
+                    Button(action: { model.toggleExpanded(at: path) }) {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(expanded ? "Close \(item.title)" : "Open \(item.title)")
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).font(.callout)
+                    if let subtitle = item.subtitle {
+                        Text(subtitle).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 1) {
+                    if let value = item.value {
+                        Text(value.displayedText(at: now))
+                            .font(.callout)
+                            .monospacedDigit()
+                            .foregroundColor(valueColor(value))
+                    }
+                    if let waiting = item.waiting {
+                        Text("waiting \(waiting.displayedText(at: now))")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundColor(waiting.color?.color ?? .orange)
+                    }
+                }
+            }
+            if !actions.isEmpty {
+                // Actions wrap onto a second row rather than truncating:
+                // a Run waiting on the person carries five of them.
+                FlowLayout(spacing: 6) {
+                    ForEach(actions) { action in
+                        Button(action: { model.activate(action, on: item, at: path) }) {
+                            if let symbol = action.symbol {
+                                Label(action.label, systemImage: symbol)
+                            } else {
+                                Text(action.label)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+            }
+            if let pending = model.pendingReply, pending.path == path {
+                HStack(spacing: 6) {
+                    TextField(
+                        pending.prompt ?? "Reply",
+                        text: Binding(
+                            get: { model.replyText },
+                            set: { model.setReplyText($0) }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { model.submitReply() }
+                    Button("Send", action: { model.submitReply() })
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Button("Cancel", action: { model.cancelReply() })
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                }
+            }
+            if expanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(children) { child in
+                        groupItemView(child, path: path.appending(child.id), at: now)
+                    }
+                }
+                .padding(.leading, 18)
+            }
+        })
     }
 
     @ViewBuilder
@@ -224,6 +429,91 @@ public struct BarPopupView<Footer: View>: View {
     private func valueColor(_ value: SnapshotValue) -> Color {
         if let color = value.color { return color.color }
         return value.value == nil ? .secondary : .primary
+    }
+}
+
+/// How a list column's headings and cells line up, from the one word the
+/// Bar sent (`align`): the frame alignment and the text alignment are two
+/// views of the same choice, so the word is switched on once, here,
+/// instead of once per view style.
+private struct ColumnAlignment {
+    var alignment: Alignment
+    var textAlignment: TextAlignment
+
+    init(align: String?) {
+        switch align {
+        case "right":
+            alignment = .trailing
+            textAlignment = .trailing
+        case "center":
+            alignment = .center
+            textAlignment = .center
+        default:
+            alignment = .leading
+            textAlignment = .leading
+        }
+    }
+}
+
+/// A layout that places its subviews left to right, starting a new row
+/// when the next one does not fit, at each subview's own size. Used for a
+/// group item's Actions, whose labels the Bar writes and a single row in a
+/// 380-point Popup cannot always hold.
+private struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let maximumWidth = proposal.width ?? .infinity
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = rowIndexes(of: sizes, fitting: maximumWidth)
+        let totalHeight = rows.reduce(CGFloat(0)) { total, row in
+            total + (row.map { sizes[$0].height }.max() ?? 0) + spacing
+        }
+        let lastRowWidth = rows.last.map { row in
+            row.map { sizes[$0].width }.reduce(0, +) + spacing * CGFloat(row.count - 1)
+        } ?? 0
+        return CGSize(
+            width: min(maximumWidth, lastRowWidth),
+            height: rows.isEmpty ? 0 : totalHeight - spacing
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = rowIndexes(of: sizes, fitting: bounds.width)
+        var y = bounds.minY
+        for row in rows {
+            var x = bounds.minX
+            for index in row {
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y), anchor: .topLeading,
+                    proposal: ProposedViewSize(sizes[index])
+                )
+                x += sizes[index].width + spacing
+            }
+            y += (row.map { sizes[$0].height }.max() ?? 0) + spacing
+        }
+    }
+
+    /// Which subviews share a row, in order: a subview starts a new row
+    /// when it would pass `maximumWidth` beside the ones already in the
+    /// row. Both Layout passes break rows the same way, through this one
+    /// place, so the size promised and the places taken cannot disagree.
+    private func rowIndexes(of sizes: [CGSize], fitting maximumWidth: CGFloat) -> [[Int]] {
+        var rows: [[Int]] = []
+        var currentRow: [Int] = []
+        var currentWidth: CGFloat = 0
+        for index in sizes.indices {
+            if currentWidth > 0, currentWidth + spacing + sizes[index].width > maximumWidth {
+                rows.append(currentRow)
+                currentRow = []
+                currentWidth = 0
+            }
+            currentRow.append(index)
+            currentWidth += (currentWidth > 0 ? spacing : 0) + sizes[index].width
+        }
+        if !currentRow.isEmpty { rows.append(currentRow) }
+        return rows
     }
 }
 
