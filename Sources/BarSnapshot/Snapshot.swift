@@ -138,7 +138,7 @@ extension SnapshotSchemaError: LocalizedError {
 /// word this reader does not know is read as no color instead (see
 /// `decodeLossyColorIfPresent`), so a newer Bar never breaks an older renderer
 /// over a word it has not learned yet.
-public enum SnapshotColor: String, Codable, Sendable, CaseIterable {
+public enum SnapshotColor: String, Codable, Sendable {
     case green, yellow, orange, red, gray
 }
 
@@ -241,7 +241,7 @@ public enum SnapshotSection: Equatable, Sendable {
     case notice(NoticeSection)
 
     /// The kind's word in the JSON.
-    public enum Kind: String, Codable, Sendable, CaseIterable {
+    public enum Kind: String, Codable, Sendable {
         case figures, meters, list, groups, links, notice
     }
 
@@ -497,6 +497,12 @@ public struct ListSection: Equatable, Codable, Sendable {
         self.columns = columns
         self.rows = rows
     }
+
+    /// Whether this list can actually be searched: the Bar marked it
+    /// `searchable` and named the column to search on. A searchable list
+    /// with no search column has nothing to filter on, so it is not
+    /// searchable in any way a renderer or the Popup can act on.
+    public var searchableWithSearchColumn: Bool { searchable && searchColumn != nil }
 }
 
 public struct ListColumn: Equatable, Codable, Sendable, Identifiable {
@@ -680,7 +686,7 @@ extension NoticeSection: Codable {
 /// A `button` acts at once, a `link` opens its `url`, and a `reply` first
 /// asks for one line of text (its `prompt` is the field's placeholder).
 public struct SnapshotAction: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Codable, Sendable, CaseIterable {
+    public enum Kind: String, Codable, Sendable {
         case button, link, reply
     }
 

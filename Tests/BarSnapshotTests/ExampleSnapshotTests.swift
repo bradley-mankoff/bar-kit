@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import BarSnapshot
+import TestSupport
 
 /// The seam is the public JSON coding of a Bar Snapshot: what a Bar writes and
 /// what a renderer (the SwiftUI Popup or the status page) reads back. These
@@ -9,18 +10,8 @@ import BarSnapshot
 final class ExampleSnapshotTests: XCTestCase {
     private static let sources = ["usage-bar", "archon-bar", "memory-bar"]
 
-    /// The Examples folder at the package root, reached from this file so the
-    /// test reads the same files the status page tests its renderer against.
-    private var examplesFolder: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()  // BarSnapshotTests
-            .deletingLastPathComponent()  // Tests
-            .deletingLastPathComponent()  // the package root
-            .appendingPathComponent("Examples", isDirectory: true)
-    }
-
     private func exampleData(_ source: String) throws -> Data {
-        try Data(contentsOf: examplesFolder.appendingPathComponent("\(source).json"))
+        try Data(contentsOf: ExamplesFolder.folder.appendingPathComponent("\(source).json"))
     }
 
     private func example(_ source: String) throws -> Snapshot {

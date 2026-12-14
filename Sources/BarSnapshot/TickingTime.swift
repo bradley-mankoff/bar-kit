@@ -8,15 +8,15 @@ import Foundation
 /// "2d3h"; a countdown reads "in 3h12m". Each renderer rebuilds the text
 /// from the clock every 15 seconds.
 public enum TickingTime {
+    private static let secondsPerMinute = 60
+    private static let secondsPerHour = 60 * secondsPerMinute
+    private static let secondsPerDay = 24 * secondsPerHour
+
     /// The wording for a duration in seconds. `countingDown` prefixes the
     /// duration with "in ", for a time counted to (`until`); otherwise the
     /// duration is counted up from (`since`) with no prefix. A negative
     /// duration — a clock reading taken just past the instant — is worded
     /// as zero, so a renderer never shows a negative time.
-    private static let secondsPerMinute = 60
-    private static let secondsPerHour = 60 * secondsPerMinute
-    private static let secondsPerDay = 24 * secondsPerHour
-
     public static func text(seconds: Int, countingDown: Bool = false) -> String {
         let seconds = max(0, seconds)
         let wording: String

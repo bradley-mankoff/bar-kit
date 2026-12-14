@@ -153,7 +153,7 @@ final class RefreshScheduleTests: XCTestCase {
             now: { clock.date },
             popupOpen: popupOpen,
             displaysAsleep: displaysAsleep,
-            sleep: { try await clock.sleep(seconds: $0) }
+            sleep: { try clock.sleep(seconds: $0) }
         )
     }
 

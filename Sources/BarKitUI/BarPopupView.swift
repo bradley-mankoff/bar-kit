@@ -22,7 +22,7 @@ import BarSnapshot
 /// so this view only draws it and calls across the same seam.
 ///
 /// Ticking times are rebuilt from their instants on a timeline redrawn
-/// every 15 seconds, in the one shared wording (see `TickingText`).
+/// every 15 seconds, in the one shared wording (see `SnapshotValue.displayedText(at:)`).
 /// Appearing publishes Popup-open to the model and disappearing publishes
 /// Popup-closed, so the Bar's refresh schedule knows when someone is
 /// Looking. A Bar shows it as its MenuBarExtra's contents:
@@ -136,7 +136,7 @@ public struct BarPopupView<Footer: View>: View {
                         Text(item.value.displayedText(at: now))
                             .font(.callout)
                             .monospacedDigit()
-                            .foregroundColor(valueColor(item.value))
+                            .foregroundColor(item.value.valueColor)
                     }
                 }
             }
@@ -219,7 +219,7 @@ public struct BarPopupView<Footer: View>: View {
             sectionHeader(section)
             // A searchable list with no search column has nothing to filter
             // on, so it draws no Search field that could never filter.
-            if list.searchable, list.searchColumn != nil {
+            if list.searchableWithSearchColumn {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .foregroundColor(.secondary)
@@ -254,7 +254,7 @@ public struct BarPopupView<Footer: View>: View {
                         }
                     }
                 }
-                if list.searchable, list.searchColumn != nil, !searchText.isEmpty,
+                if list.searchableWithSearchColumn, !searchText.isEmpty,
                    rows.isEmpty {
                     Text("No matches")
                         .font(.callout)
@@ -310,7 +310,7 @@ public struct BarPopupView<Footer: View>: View {
                         Text(value.displayedText(at: now))
                             .font(.callout)
                             .monospacedDigit()
-                            .foregroundColor(valueColor(value))
+                            .foregroundColor(value.valueColor)
                     }
                     if let waiting = item.waiting {
                         Text("waiting \(waiting.displayedText(at: now))")
@@ -392,7 +392,7 @@ public struct BarPopupView<Footer: View>: View {
                 Text(item.value.displayedText(at: now))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundColor(valueColor(item.value))
+                    .foregroundColor(item.value.valueColor)
             }
             // A missing fraction (nil) has no bar to draw, which is not the
             // same as a zero bar; the value's text above carries the word.
@@ -424,14 +424,6 @@ public struct BarPopupView<Footer: View>: View {
             .font(.caption2)
             .foregroundColor(.secondary)
         }
-    }
-
-    /// A value's own Color when it carries one; a missing value (no number)
-    /// in the secondary color, so "Unavailable" reads as no reading rather
-    /// than as a figure; otherwise the primary color.
-    private func valueColor(_ value: SnapshotValue) -> Color {
-        if let color = value.color { return color.color }
-        return value.value == nil ? .secondary : .primary
     }
 }
 

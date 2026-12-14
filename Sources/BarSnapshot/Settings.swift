@@ -144,7 +144,7 @@ extension SettingsSchemaError: LocalizedError {
 /// group their role shares.
 public struct SettingsField: Equatable, Sendable {
     /// The field's kind: what its value is and how a new value is checked.
-    public enum Kind: String, Codable, Sendable, CaseIterable {
+    public enum Kind: String, Codable, Sendable {
         /// A true-or-false switch. `value` is a Bool.
         case toggle
         /// One of `choices`, by id. `value` is that id.
@@ -322,16 +322,14 @@ public struct SettingsField: Equatable, Sendable {
             // The entry fields themselves must be fields one entry can hold:
             // no repeated id, and no entries field inside them.
             if let invalid = firstInvalidField(in: entryFields ?? [], allowEntriesKind: false) {
-                throw SettingsValueProblem(problem: invalid.isEntriesKind
-                    ? "has an entry field \"\(invalid.field.id)\" of kind entries, which entry fields cannot be"
-                    : "has an entry field \"\(invalid.field.id)\" offered more than once")
+                throw SettingsValueProblem(problem: "has \(invalid.message)")
             }
             var entryFieldsByID: [String: SettingsField] = [:]
             for entryField in entryFields ?? [] { entryFieldsByID[entryField.id] = entryField }
             var checked: [[String: SettingsValue]] = []
             for entry in entries {
-                // Every entry field must be carried by every entry, so a
-                // Chain cannot be stored with no model at all.
+                // Every entry must carry every entry field of this field,
+                // so no entry is stored without one.
                 for entryField in entryFields ?? [] where entry[entryField.id] == nil {
                     throw SettingsValueProblem(
                         problem: "has an entry where \"\(entryField.id)\" is missing"
@@ -401,9 +399,7 @@ extension SettingsField: Codable {
            let invalid = firstInvalidField(in: decodedEntryFields, allowEntriesKind: false) {
             throw DecodingError.dataCorruptedError(
                 forKey: .entryFields, in: container,
-                debugDescription: invalid.isEntriesKind
-                    ? "An entry field of \"\(id)\" cannot be of kind entries."
-                    : "The entry fields of \"\(id)\" cannot offer \"\(invalid.field.id)\" more than once."
+                debugDescription: "Invalid entry fields of \"\(id)\": \(invalid.message)."
             )
         }
         entryFields = decodedEntryFields
@@ -449,9 +445,7 @@ extension SettingsField: Codable {
                 throw DecodingError.dataCorrupted(
                     DecodingError.Context(
                         codingPath: [],
-                        debugDescription: invalid.isEntriesKind
-                            ? "An entry field cannot be of kind entries."
-                            : "Entry fields cannot offer \"\(invalid.field.id)\" more than once."
+                        debugDescription: "Invalid entry fields: \(invalid.message)."
                     )
                 )
             }
@@ -501,14 +495,22 @@ public struct SettingsChoice: Equatable, Codable, Sendable, Identifiable {
 /// id, or (where `allowEntriesKind` is false, as inside an entry) a field of
 /// kind entries — or nil when the list is sound. The one place this rule is
 /// stated, so decoding a document, decoding a field and checking a set input
-/// refuse the same list the same way; each caller words its own error.
+/// refuse the same list the same way. It returns the message for an invalid
+/// entry field, worded once here, so every caller that checks entry fields
+/// says the same thing in the same words; a caller checking top-level
+/// fields words its own refusal from `field`, as those fields are not
+/// entry fields.
 private func firstInvalidField(
     in fields: [SettingsField], allowEntriesKind: Bool
-) -> (field: SettingsField, isEntriesKind: Bool)? {
+) -> (field: SettingsField, message: String)? {
     var seenIDs: Set<String> = []
     for field in fields {
-        if !allowEntriesKind, field.kind == .entries { return (field, true) }
-        guard seenIDs.insert(field.id).inserted else { return (field, false) }
+        if !allowEntriesKind, field.kind == .entries {
+            return (field, "an entry field \"\(field.id)\" of kind entries, which entry fields cannot be")
+        }
+        guard seenIDs.insert(field.id).inserted else {
+            return (field, "an entry field \"\(field.id)\" offered more than once")
+        }
     }
     return nil
 }

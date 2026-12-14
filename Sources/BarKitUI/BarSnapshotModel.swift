@@ -218,7 +218,7 @@ public final class BarSnapshotModel: ObservableObject {
 
     /// Types into one list's Search field, as the person types.
     public func setSearchText(_ text: String, for section: ListSection) {
-        guard section.searchable, section.searchColumn != nil else { return }
+        guard section.searchableWithSearchColumn else { return }
         searchTextByList[Self.listKey(for: section)] = text
     }
 
@@ -228,7 +228,7 @@ public final class BarSnapshotModel: ObservableObject {
     /// contains the typed text, case-insensitively, in the Bar's order. A
     /// renderer never sorts.
     public func visibleRows(in section: ListSection) -> [ListRow] {
-        guard section.searchable, let column = section.searchColumn else {
+        guard section.searchableWithSearchColumn, let column = section.searchColumn else {
             return section.rows
         }
         let query = searchText(for: section)
@@ -355,23 +355,12 @@ public final class BarSnapshotModel: ObservableObject {
 
     private func pruneInteractionState(to snapshot: Snapshot) {
         var currentListKeys: Set<String> = []
-        var groupPaths: Set<GroupItemPath> = []
-        for (sectionIndex, section) in snapshot.sections.enumerated() {
-            switch section {
-            case .list(let list):
+        for section in snapshot.sections {
+            if case .list(let list) = section {
                 currentListKeys.insert(Self.listKey(for: list))
-            case .groups(let groups):
-                let sectionKey = GroupItemPath.sectionKey(for: section, at: sectionIndex)
-                for item in groups.items {
-                    collectPaths(
-                        of: item, inSection: sectionKey, ancestors: [],
-                        into: &groupPaths
-                    )
-                }
-            default:
-                break
             }
         }
+        let groupPaths = Self.collectPaths(in: snapshot)
         searchTextByList = searchTextByList.filter { currentListKeys.contains($0.key) }
         expandedPaths.formIntersection(groupPaths)
         if let pendingReply, !groupPaths.contains(pendingReply.path) {
@@ -380,7 +369,27 @@ public final class BarSnapshotModel: ObservableObject {
         }
     }
 
-    private func collectPaths(
+    /// Every group item path in a Snapshot, nested children included.
+    /// Internal, not public: it serves pruning the model's own interaction
+    /// state to the current Snapshot, and tests in this package that must
+    /// open every group item. Callers hand in the Snapshot and read back
+    /// the paths; walking Sections and items is the model's own work,
+    /// done by the private `collectPaths(of:...)` below.
+    static func collectPaths(in snapshot: Snapshot) -> Set<GroupItemPath> {
+        var paths: Set<GroupItemPath> = []
+        for (sectionIndex, section) in snapshot.sections.enumerated() {
+            guard case .groups(let groups) = section else { continue }
+            let sectionKey = GroupItemPath.sectionKey(for: section, at: sectionIndex)
+            for item in groups.items {
+                collectPaths(
+                    of: item, inSection: sectionKey, ancestors: [], into: &paths
+                )
+            }
+        }
+        return paths
+    }
+
+    private static func collectPaths(
         of item: GroupItem, inSection sectionKey: GroupItemPath.SectionKey,
         ancestors: [String], into paths: inout Set<GroupItemPath>
     ) {

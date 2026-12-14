@@ -215,6 +215,18 @@ private struct TemporaryMac {
     /// label, older install and command, as a Bar's own install.sh passes them.
     @discardableResult
     func install(_ environment: [String: String] = [:]) throws -> (status: Int32, output: String) {
+        try runScript(arguments: [
+            script.path, appName, label, barCheckout.path,
+            "--remove-old", OlderInstall.old.label, OlderInstall.old.appFileName,
+            "--remove-old", OlderInstall.older.label, OlderInstall.older.appFileName,
+            "--command", commandName,
+        ], environment: environment)
+    }
+
+    /// Runs the install script on this Mac with the given arguments, so a
+    /// test can pass an older app name the usual install never passes.
+    @discardableResult
+    func runScript(arguments: [String], environment: [String: String] = [:]) throws -> (status: Int32, output: String) {
         var values = [
             "HOME": home.path,
             "PATH": installPath,
@@ -225,12 +237,7 @@ private struct TemporaryMac {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [
-            script.path, appName, label, barCheckout.path,
-            "--remove-old", OlderInstall.old.label, OlderInstall.old.appFileName,
-            "--remove-old", OlderInstall.older.label, OlderInstall.older.appFileName,
-            "--command", commandName,
-        ]
+        process.arguments = arguments
         process.currentDirectoryURL = home
         process.environment = values
         let output = Pipe()
@@ -560,6 +567,54 @@ final class InstallTests: XCTestCase {
             try mac.launchctlCalls("bootout").isEmpty,
             "and no job is stopped"
         )
+    }
+
+    /// An older app name that is empty, ".", ".." or contains "/" would
+    /// name more than one app in ~/Applications — an empty name would make
+    /// the removal take the whole Applications folder — so install refuses
+    /// it with its usage text and exit 2, before any build, and the folder
+    /// and an app inside it survive.
+    func testAnOlderAppNameThatIsEmptyDotOrDotDotOrContainsASlashIsRefusedBeforeAnyBuild() throws {
+        for badName in ["", ".", "..", "subdir/OldTestBar.app"] {
+            let describedBadName = badName.isEmpty ? "empty" : badName
+            let mac = try TemporaryMac()
+            defer { mac.remove() }
+            let applications = mac.home.appendingPathComponent("Applications", isDirectory: true)
+            let survivingApp = applications.appendingPathComponent("KeepMe.app")
+            try FileManager.default.createDirectory(
+                at: survivingApp, withIntermediateDirectories: true
+            )
+            try "keep me\n".write(
+                to: survivingApp.appendingPathComponent("Contents.txt"),
+                atomically: true, encoding: .utf8
+            )
+
+            let result = try mac.runScript(arguments: [
+                mac.script.path, appName, label, mac.barCheckout.path,
+                "--remove-old", OlderInstall.old.label, badName,
+            ])
+
+            XCTAssertEqual(
+                result.status, 2,
+                "an older app name of \(describedBadName) is refused with exit 2: \(result.output)"
+            )
+            XCTAssertTrue(
+                result.output.contains("usage: install-bar.sh"),
+                "the refusal prints the usage text for \(describedBadName)"
+            )
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: applications.path),
+                "the Applications folder survives a refused older app name of \(describedBadName)"
+            )
+            XCTAssertEqual(
+                try mac.read(survivingApp.appendingPathComponent("Contents.txt")), "keep me\n",
+                "and the app inside it survives untouched"
+            )
+            XCTAssertFalse(
+                FileManager.default.fileExists(atPath: mac.app.path),
+                "nothing is built or installed for a refused older app name"
+            )
+        }
     }
 
     /// A command the Bar names, such as its <source>-snapshot command, is

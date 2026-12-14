@@ -8,6 +8,7 @@ import BarSnapshot
 // through the same Layout the Popup wraps its Action buttons in; every
 // other test crosses only the public seam.
 @testable import BarKitUI
+import TestSupport
 
 /// The seams are the ones a Bar crosses: the model object it hands each new
 /// Snapshot to, the Label image MenuBarExtra draws, and the Popup it shows.
@@ -670,9 +671,8 @@ final class BarKitUITests: XCTestCase {
         // Boxes of 50, 40 and 20 points in a 100-point proposal with
         // 6 points of spacing: the first row holds 50 + 6 + 40 = 96
         // points, the second row holds the 20-point box alone.
-        // Clear, not a colour: only the boxes' sizes matter here, and no
-        // Snapshot Color word should be spelled as a SwiftUI colour outside
-        // SnapshotColor+SwiftUI.swift, even in a test.
+        // The boxes are clear — transparent, with no visible colour —
+        // because only their sizes matter to the layout being tested.
         let renderer = ImageRenderer(content: FlowLayout(spacing: 6) {
             Color.clear.frame(width: 50, height: 10)
             Color.clear.frame(width: 40, height: 10)
@@ -690,15 +690,6 @@ final class BarKitUITests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// The Examples folder at the package root, as the BarSnapshot tests read it.
-    private var examplesFolder: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()  // BarKitUITests
-            .deletingLastPathComponent()  // Tests
-            .deletingLastPathComponent()  // the package root
-            .appendingPathComponent("Examples", isDirectory: true)
-    }
-
     /// archon-bar's Example Snapshot without its waiting Section: the
     /// same Snapshot a refresh hands the model when no Run is waiting.
     private func snapshotWithoutWaitingSection(_ snapshot: Snapshot) -> Snapshot {
@@ -709,7 +700,7 @@ final class BarKitUITests: XCTestCase {
 
     private func exampleSnapshot(_ source: String) throws -> Snapshot {
         try Snapshot.decode(Data(
-            contentsOf: examplesFolder.appendingPathComponent("\(source).json")
+            contentsOf: ExamplesFolder.folder.appendingPathComponent("\(source).json")
         ))
     }
 
@@ -747,18 +738,15 @@ final class BarKitUITests: XCTestCase {
         return try XCTUnwrap(renderer.nsImage, "the Popup renders to an image")
     }
 
-    /// Opens every group item that has children, nested, so the smoke render
-    /// draws the children and the Actions a closed item would hide.
+    /// Opens every group item, nested, so the smoke render draws the
+    /// children and the Actions a closed item would hide. The paths are
+    /// the model's own `collectPaths(in:)` — the same walk it uses to keep
+    /// opened items pointed at the current Snapshot — rather than paths
+    /// rebuilt here.
     private func expandEveryGroupItem(in model: BarSnapshotModel) {
         guard let snapshot = model.snapshot else { return }
-        for (sectionIndex, section) in snapshot.sections.enumerated() {
-            guard case .groups(let groups) = section else { continue }
-            func open(_ item: GroupItem, ancestors: [String]) {
-                let path = GroupItemPath(sectionKey: GroupItemPath.sectionKey(for: section, at: sectionIndex), itemIds: ancestors + [item.id])
-                if item.children?.isEmpty == false { model.toggleExpanded(at: path) }
-                item.children?.forEach { open($0, ancestors: path.itemIds) }
-            }
-            groups.items.forEach { open($0, ancestors: []) }
+        for path in BarSnapshotModel.collectPaths(in: snapshot) {
+            model.toggleExpanded(at: path)
         }
     }
 

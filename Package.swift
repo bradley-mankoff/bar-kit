@@ -27,15 +27,18 @@ let package = Package(
             name: "BarKitDemo", dependencies: ["BarKitUI", "BarSnapshot"],
             path: "Sources/BarKitDemo"
         ),
+        // Shared test support: the one Examples-folder lookup every test
+        // target that reads an Example snapshot or settings document uses.
+        .target(name: "TestSupport", path: "Tests/TestSupport"),
         .testTarget(
-            name: "BarSnapshotTests", dependencies: ["BarSnapshot"],
+            name: "BarSnapshotTests", dependencies: ["BarSnapshot", "TestSupport"],
             path: "Tests/BarSnapshotTests"
         ),
         // The renderer seam: these tests cross the interfaces a Bar crosses —
         // the model it hands Snapshots to, the Label image MenuBarExtra
         // draws, and the Popup rendered to an image.
         .testTarget(
-            name: "BarKitUITests", dependencies: ["BarKitUI"],
+            name: "BarKitUITests", dependencies: ["BarKitUI", "TestSupport"],
             path: "Tests/BarKitUITests"
         ),
         // The build is its own seam: these tests build the package with only the

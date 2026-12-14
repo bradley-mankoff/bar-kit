@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import BarSnapshot
+import TestSupport
 
 /// The seam is the public JSON coding of a Bar Settings document
 /// (`bar-config/1`): what a Bar's `<source>-config get` prints and what the
@@ -8,16 +9,8 @@ import BarSnapshot
 /// document and the set cases file from the source tree, beside the Example
 /// snapshots, as the settings window will.
 final class ExampleSettingsTests: XCTestCase {
-    private var examplesFolder: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()  // BarSnapshotTests
-            .deletingLastPathComponent()  // Tests
-            .deletingLastPathComponent()  // the package root
-            .appendingPathComponent("Examples", isDirectory: true)
-    }
-
     private func exampleData(_ name: String) throws -> Data {
-        try Data(contentsOf: examplesFolder.appendingPathComponent(name))
+        try Data(contentsOf: ExamplesFolder.folder.appendingPathComponent(name))
     }
 
     private func exampleDocument() throws -> SettingsDocument {
@@ -67,13 +60,13 @@ final class ExampleSettingsTests: XCTestCase {
         XCTAssertEqual((links.entryFields ?? []).map(\.kind), [.text, .text])
     }
 
-    func testTheChainsLikeEntriesFieldHasModelThinkingSeatsFastAndPercent() throws {
+    func testTheEntriesFieldOfModelChoicesHasModelThinkingSeatsFastAndPercent() throws {
         let document = try exampleDocument()
-        let chain = try XCTUnwrap(document.fields.first { $0.id == "chain" })
-        XCTAssertEqual(chain.kind, .entries)
-        XCTAssertEqual((chain.entryFields ?? []).map(\.id), ["model", "thinking", "seats", "fast", "percent"])
+        let entriesField = try XCTUnwrap(document.fields.first { $0.id == "chain" })
+        XCTAssertEqual(entriesField.kind, .entries)
+        XCTAssertEqual((entriesField.entryFields ?? []).map(\.id), ["model", "thinking", "seats", "fast", "percent"])
         XCTAssertEqual(
-            (chain.entryFields ?? []).map(\.kind),
+            (entriesField.entryFields ?? []).map(\.kind),
             [.choice, .choice, .choices, .toggle, .number],
             "model choice, thinking choice, seats choices, a fast toggle and a percent number per entry"
         )

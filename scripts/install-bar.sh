@@ -19,10 +19,9 @@
 # in its own .build, which git ignores.
 #
 # Each --remove-old names an older install to take off the Mac once the build has succeeded:
-# its login job label and its app, either an app file name in ~/Applications (such as
-# OldBar.app) or a path. Its job is stopped and its plist and app deleted, so no old job can
-# start the old app beside the new one. Nothing is removed when the build fails, so a Mac
-# that cannot build keeps the app it has.
+# its login job label and its app file name in ~/Applications (such as OldBar.app). Its job is
+# stopped and its plist and app deleted, so no old job can start the old app beside the new one.
+# Nothing is removed when the build fails, so a Mac that cannot build keeps the app it has.
 #
 # Each --command names a built product, such as <source>-snapshot, to copy into ~/.local/bin.
 #
@@ -48,7 +47,7 @@ package_path=$3
 shift 3
 # The older installs to remove and the commands to copy, gathered while the rest of the
 # arguments are read: one label and app a line, tab between them, and the command names, a
-# name a word. A label, an app path and a command name hold neither a tab nor a space.
+# name a word. A label, an app file name and a command name hold neither a tab nor a space.
 tab=$(printf '\t')
 old_installs=
 commands=
@@ -59,6 +58,16 @@ while [ $# -gt 0 ]; do
 			usage
 			exit 2
 		fi
+		# An empty name, "." or ".." would make the removal take the whole
+		# ~/Applications folder (or its parent), and a name with a slash is
+		# a path rather than an app file name in ~/Applications: refuse
+		# every one here, before any build, rather than deleting by mistake.
+		case $3 in
+		"" | "." | ".." | */*)
+			usage
+			exit 2
+			;;
+		esac
 		old_installs="$old_installs$2$tab$3
 "
 		shift 3
@@ -92,16 +101,13 @@ differs() { [ ! -f "$1" ] || [ "$(cat "$1")" != "$2" ]; }
 job_loaded() { launchctl print "$launchd_domain/$1" >/dev/null 2>&1; }
 
 # Stops an older install's login job and deletes its plist and app, so no old job can start
-# the old app beside the new one. The label and the app are the two names that install left
-# on the Mac: an app with no slash in it is a file name in ~/Applications, and a path is
-# taken as it stands. The test for the job also runs when the plist is already gone, because
-# a job still loaded without one would start the deleted app until the next login.
+# the old app beside the new one. The label and the app file name in ~/Applications are the
+# two names that install left on the Mac. The test for the job also runs when the plist is
+# already gone, because a job still loaded without one would start the deleted app until
+# the next login.
 remove_old_install() {
 	old_label=$1
-	case $2 in
-	*/*) old_app=$2 ;;
-	*) old_app=$HOME/Applications/$2 ;;
-	esac
+	old_app=$HOME/Applications/$2
 	old_job=$HOME/Library/LaunchAgents/$old_label.plist
 	if [ -e "$old_app" ] || [ -e "$old_job" ] || job_loaded "$old_label"; then
 		launchctl bootout "$launchd_domain/$old_label" 2>/dev/null || true

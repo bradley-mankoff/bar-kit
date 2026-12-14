@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import BarSnapshot
 
 /// What a Popup shows for one value at one instant. This is the renderer's
@@ -23,6 +24,14 @@ public extension SnapshotValue {
             )
         }
         return text
+    }
+
+    /// This value's own Color when it carries one; a missing value (no number)
+    /// in the secondary color, so "Unavailable" reads as no reading rather
+    /// than as a figure; otherwise the primary color.
+    var valueColor: Color {
+        if let color { return color.color }
+        return value == nil ? .secondary : .primary
     }
 }
 
