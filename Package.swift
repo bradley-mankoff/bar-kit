@@ -27,6 +27,17 @@ let package = Package(
             name: "BarKitDemo", dependencies: ["BarKitUI", "BarSnapshot"],
             path: "Sources/BarKitDemo"
         ),
+        // The test Host app: one process showing all three Bars' menu bar
+        // items, each drawing its Example snapshot through the same
+        // renderer a Bar uses, so scripts/measure-host-app.sh can measure
+        // it beside today's three apps. An executable target inside this
+        // repository only, never a product and never installed, like
+        // BarKitDemo. Launched with --only <source> it shows one Bar, which
+        // is how the measurement builds its one-item comparison app.
+        .executableTarget(
+            name: "BarKitHost", dependencies: ["BarKitUI", "BarSnapshot"],
+            path: "Sources/BarKitHost"
+        ),
         // Shared test support: the one Examples-folder lookup every test
         // target that reads an Example snapshot or settings document uses.
         .target(name: "TestSupport", path: "Tests/TestSupport"),
@@ -47,5 +58,9 @@ let package = Package(
         // The install seam: these tests run the shared install script on a
         // temporary Mac with stand-ins for swift, codesign and launchctl.
         .testTarget(name: "InstallTests", path: "Tests/InstallTests"),
+        // The measurement seam: these tests run the Host app measurement
+        // script on a temporary Mac with stand-ins for swift, footprint,
+        // codesign, sysctl and sw_vers, and read back its results file.
+        .testTarget(name: "MeasurementTests", path: "Tests/MeasurementTests"),
     ]
 )
