@@ -46,6 +46,90 @@ final class SnapshotFileTests: XCTestCase {
         XCTAssertEqual(written, second, "the second write replaced the first whole")
     }
 
+    func testWritingAnEncodedSnapshotWithABarsOwnExtraFieldLeavesTheBytesExactlyAsWritten() throws {
+        // piProviders is usage-bar's own field on a meters section: the
+        // Snapshot decoder ignores it, so re-encoding the decoded value
+        // would drop it. The bytes must reach the file exactly as given,
+        // spacing, key order and all.
+        let encoded = Data("""
+        {
+            "schema": "bar-snapshot/1",
+            "source": "usage-bar",
+            "title": "Usage",
+            "generatedAt": "2023-11-14T22:13:20Z",
+            "refreshSeconds": 60,
+            "label": { "text": "12%" },
+            "sections": [
+                {
+                    "kind": "meters",
+                    "id": "claude",
+                    "title": "Claude",
+                    "piProviders": [ { "provider": "claude", "usedPercent": 12 } ],
+                    "items": [
+                        { "id": "five_hour", "name": "5 Hour", "fraction": 0.12, "value": { "text": "12% used" } }
+                    ]
+                }
+            ]
+        }
+        """.utf8)
+
+        try file.write(encoded: encoded, forSource: "usage-bar")
+
+        XCTAssertEqual(
+            try Data(contentsOf: file.url(forSource: "usage-bar")), encoded,
+            "the Snapshot file holds the Bar's encoded bytes byte for byte, extra field kept"
+        )
+        XCTAssertEqual(folderContents(), ["usage-bar.json"], "only the whole Snapshot file is left behind")
+    }
+
+    func testWritingEncodedBytesThatDoNotDecodeAsASnapshotIsRefusedAndLeavesTheExistingFileUnchanged() throws {
+        let existing = try writeExistingSnapshot()
+
+        XCTAssertThrowsError(
+            try file.write(encoded: Data("this is not a Snapshot".utf8), forSource: "usage-bar")
+        ) { error in
+            XCTAssertEqual(
+                error.localizedDescription,
+                "The encoded document could not be read as a bar-snapshot/1 Snapshot for \"usage-bar\".",
+                "the refusal is one plain sentence naming the Source"
+            )
+        }
+        try assertSnapshotFileUnchanged(existing)
+    }
+
+    func testWritingAnEncodedSnapshotWithTheWrongSchemaIsRefusedAndLeavesTheExistingFileUnchanged() throws {
+        let existing = try writeExistingSnapshot()
+        let encoded = encodedNoticeDocument(
+            schema: "bar-snapshot/2", source: "usage-bar", title: "Usage", labelText: "12%"
+        )
+
+        XCTAssertThrowsError(try file.write(encoded: encoded, forSource: "usage-bar")) { error in
+            XCTAssertEqual(
+                error.localizedDescription,
+                "Expected a bar-snapshot/1 snapshot, but the schema was \"bar-snapshot/2\".",
+                "the refusal is one plain sentence naming both schemas"
+            )
+        }
+        try assertSnapshotFileUnchanged(existing)
+    }
+
+    func testWritingAnEncodedSnapshotForADifferentSourceIsRefusedAndLeavesTheExistingFileUnchanged() throws {
+        let existing = try writeExistingSnapshot()
+        let encoded = encodedNoticeDocument(
+            schema: "bar-snapshot/1", source: "memory-bar", title: "Memory", labelText: "40%"
+        )
+
+        XCTAssertThrowsError(try file.write(encoded: encoded, forSource: "usage-bar")) { error in
+            XCTAssertEqual(
+                error.localizedDescription,
+                "Expected a Snapshot for \"usage-bar\", but the encoded document's source was \"memory-bar\".",
+                "the refusal is one plain sentence naming both Sources"
+            )
+        }
+        try assertSnapshotFileUnchanged(existing)
+        XCTAssertEqual(folderContents(), ["usage-bar.json"], "no Snapshot file was written for the other Source")
+    }
+
     func testLookingIsTrueWhenThePopupIsOpen() throws {
         try writeWantedMarker(ageSeconds: 3600)
 
@@ -110,6 +194,36 @@ final class SnapshotFileTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// Writes the existing Snapshot file a refusal must leave unchanged,
+    /// and returns its bytes as they are on disk.
+    private func writeExistingSnapshot() throws -> Data {
+        try file.write(makeSnapshot(title: "Usage"))
+        return try Data(contentsOf: file.url(forSource: "usage-bar"))
+    }
+
+    private func assertSnapshotFileUnchanged(_ existing: Data) throws {
+        XCTAssertEqual(
+            try Data(contentsOf: file.url(forSource: "usage-bar")), existing,
+            "the existing Snapshot file is unchanged"
+        )
+    }
+
+    /// One notice-section Snapshot document as encoded bytes, for the
+    /// refusal tests that vary only its schema, Source, title and Label.
+    private func encodedNoticeDocument(schema: String, source: String, title: String, labelText: String) -> Data {
+        Data("""
+        {
+            "schema": "\(schema)",
+            "source": "\(source)",
+            "title": "\(title)",
+            "generatedAt": "2023-11-14T22:13:20Z",
+            "refreshSeconds": 60,
+            "label": { "text": "\(labelText)" },
+            "sections": [ { "kind": "notice", "text": "Nothing to do." } ]
+        }
+        """.utf8)
+    }
 
     private func folderContents() -> [String] {
         (try? FileManager.default.contentsOfDirectory(

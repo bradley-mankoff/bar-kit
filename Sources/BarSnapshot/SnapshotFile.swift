@@ -49,6 +49,39 @@ public struct SnapshotFile: Sendable {
         )
     }
 
+    /// Replaces the Snapshot file whole with a Bar's own encoded Snapshot,
+    /// creating the state folder when missing. The bytes are checked by
+    /// decoding them as a Snapshot, then written exactly as given, so extra
+    /// fields the Bar put in its document (such as usage-bar's piProviders
+    /// on a meters section) reach the file unchanged: re-encoding the
+    /// decoded Snapshot would drop them. Use this writer when the Bar's
+    /// document carries its own fields, and `write(_:)` when it does not.
+    /// Bytes that do not decode as a Snapshot, or that are a Snapshot for
+    /// a different Source, are refused with `SnapshotEncodingRefusal`
+    /// before anything is written; a wrong schema is refused with
+    /// `SnapshotSchemaError` instead (see that type).
+    public func write(encoded: Data, forSource source: String) throws {
+        let snapshot: Snapshot
+        do {
+            snapshot = try Snapshot.decode(encoded)
+        } catch let schemaError as SnapshotSchemaError {
+            // A wrong schema already refuses in one plain sentence naming
+            // both schemas (see SnapshotSchemaError); keep that refusal and
+            // its type rather than wrapping it in this writer's words.
+            throw schemaError
+        } catch {
+            throw SnapshotEncodingRefusal(
+                message: "The encoded document could not be read as a \(Snapshot.schema) Snapshot for \"\(source)\"."
+            )
+        }
+        guard snapshot.source == source else {
+            throw SnapshotEncodingRefusal(
+                message: "Expected a Snapshot for \"\(source)\", but the encoded document's source was \"\(snapshot.source)\"."
+            )
+        }
+        try AtomicFileWrite.write(encoded, to: url(forSource: source))
+    }
+
     /// How long a Wanted marker stays fresh, in seconds: "changed under
     /// 60 seconds ago" in the Looking rule (see `GLOSSARY.md`).
     static let wantedMarkerFreshness: TimeInterval = 60
@@ -74,4 +107,22 @@ public struct SnapshotFile: Sendable {
         let age = now.timeIntervalSince(changedAt)
         return age < Self.wantedMarkerFreshness && age >= -Self.futureMarkerAllowance
     }
+}
+
+/// Why `SnapshotFile.write(encoded:forSource:)` refused a Bar's encoded
+/// document before writing anything: the bytes did not decode as a
+/// Snapshot, or they were a Snapshot for a different Source. Its
+/// `message` is one plain sentence, so a caller can show the refusal as
+/// it stands. A wrong schema is not refused this way: `Snapshot.decode`
+/// throws `SnapshotSchemaError`, whose message already names both schemas.
+public struct SnapshotEncodingRefusal: Error, Equatable, Sendable {
+    public let message: String
+
+    public init(message: String) {
+        self.message = message
+    }
+}
+
+extension SnapshotEncodingRefusal: LocalizedError {
+    public var errorDescription: String? { message }
 }
