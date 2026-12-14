@@ -93,14 +93,22 @@
       "field": "refreshSeconds"
     },
     {
-      "name": "a text failing its pattern is refused",
+      "name": "a text failing its pattern is refused in its patternText",
       "values": {
         "links": [
           { "title": "Example", "url": "http://example.com" }
         ]
       },
       "accepted": false,
-      "field": "links"
+      "field": "links",
+      "text": "The setting \"links\" has an entry where \"url\" must be an https address."
+    },
+    {
+      "name": "a text failing its pattern with no patternText is refused in the expected form",
+      "values": { "homepage": "http://example.com" },
+      "accepted": false,
+      "field": "homepage",
+      "text": "The setting \"homepage\" is not in the expected form."
     },
     {
       "name": "an entry naming an unknown entry field is refused",
