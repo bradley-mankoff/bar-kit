@@ -89,6 +89,11 @@ final class SnapshotFileTests: XCTestCase {
             try file.write(encoded: Data("this is not a Snapshot".utf8), forSource: "usage-bar")
         ) { error in
             XCTAssertEqual(
+                error as? EncodedSnapshotRefusal,
+                .undecodable(source: "usage-bar"),
+                "the refusal carries the Source the bytes could not be read for"
+            )
+            XCTAssertEqual(
                 error.localizedDescription,
                 "The encoded document could not be read as a bar-snapshot/1 Snapshot for \"usage-bar\".",
                 "the refusal is one plain sentence naming the Source"
@@ -99,11 +104,14 @@ final class SnapshotFileTests: XCTestCase {
 
     func testWritingAnEncodedSnapshotWithTheWrongSchemaIsRefusedAndLeavesTheExistingFileUnchanged() throws {
         let existing = try writeExistingSnapshot()
-        let encoded = encodedNoticeDocument(
-            schema: "bar-snapshot/2", source: "usage-bar", title: "Usage", labelText: "12%"
-        )
+        let encoded = encodedNoticeDocument(schema: "bar-snapshot/2", source: "usage-bar")
 
         XCTAssertThrowsError(try file.write(encoded: encoded, forSource: "usage-bar")) { error in
+            XCTAssertEqual(
+                error as? SnapshotSchemaError,
+                SnapshotSchemaError(expected: "bar-snapshot/1", actual: "bar-snapshot/2"),
+                "a wrong schema keeps its SnapshotSchemaError and the schemas it names"
+            )
             XCTAssertEqual(
                 error.localizedDescription,
                 "Expected a bar-snapshot/1 snapshot, but the schema was \"bar-snapshot/2\".",
@@ -115,11 +123,14 @@ final class SnapshotFileTests: XCTestCase {
 
     func testWritingAnEncodedSnapshotForADifferentSourceIsRefusedAndLeavesTheExistingFileUnchanged() throws {
         let existing = try writeExistingSnapshot()
-        let encoded = encodedNoticeDocument(
-            schema: "bar-snapshot/1", source: "memory-bar", title: "Memory", labelText: "40%"
-        )
+        let encoded = encodedNoticeDocument(schema: "bar-snapshot/1", source: "memory-bar")
 
         XCTAssertThrowsError(try file.write(encoded: encoded, forSource: "usage-bar")) { error in
+            XCTAssertEqual(
+                error as? EncodedSnapshotRefusal,
+                .sourceMismatch(expected: "usage-bar", actual: "memory-bar"),
+                "the refusal carries the expected and actual Sources"
+            )
             XCTAssertEqual(
                 error.localizedDescription,
                 "Expected a Snapshot for \"usage-bar\", but the encoded document's source was \"memory-bar\".",
@@ -210,16 +221,17 @@ final class SnapshotFileTests: XCTestCase {
     }
 
     /// One notice-section Snapshot document as encoded bytes, for the
-    /// refusal tests that vary only its schema, Source, title and Label.
-    private func encodedNoticeDocument(schema: String, source: String, title: String, labelText: String) -> Data {
+    /// refusal tests that vary only its schema and Source. Its title and
+    /// Label are constants here because no assertion depends on them.
+    private func encodedNoticeDocument(schema: String, source: String) -> Data {
         Data("""
         {
             "schema": "\(schema)",
             "source": "\(source)",
-            "title": "\(title)",
+            "title": "Usage",
             "generatedAt": "2023-11-14T22:13:20Z",
             "refreshSeconds": 60,
-            "label": { "text": "\(labelText)" },
+            "label": { "text": "12%" },
             "sections": [ { "kind": "notice", "text": "Nothing to do." } ]
         }
         """.utf8)
