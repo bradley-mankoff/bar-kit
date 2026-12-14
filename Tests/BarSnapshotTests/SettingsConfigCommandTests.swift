@@ -240,10 +240,11 @@ final class SettingsConfigCommandTests: XCTestCase {
         }
 
         /// The fields this Bar offers, with the values its file currently holds.
+        /// A read or decode failure throws, so the test calling this fails
+        /// instead of silently reading back the template Bar's values.
         func document() throws -> SettingsDocument {
-            guard let data = try? Data(contentsOf: settingsFile),
-                  let stored = try? JSONDecoder().decode(StoredValues.self, from: data)
-            else { return Self.template }
+            let data = try Data(contentsOf: settingsFile)
+            let stored = try JSONDecoder().decode(StoredValues.self, from: data)
             return try Self.template.applying(stored.values)
         }
 

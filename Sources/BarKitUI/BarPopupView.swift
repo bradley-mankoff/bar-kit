@@ -88,7 +88,7 @@ public struct BarPopupView<Footer: View>: View {
                 HStack(alignment: .top, spacing: 6) {
                     Text(message)
                         .font(.callout)
-                        .foregroundColor(.red)
+                        .foregroundColor(SnapshotColor.red.color)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button(action: { model.dismissActionError() }) {
                         Image(systemName: "xmark")
@@ -316,7 +316,7 @@ public struct BarPopupView<Footer: View>: View {
                         Text("waiting \(waiting.displayedText(at: now))")
                             .font(.caption)
                             .monospacedDigit()
-                            .foregroundColor(waiting.color?.color ?? .orange)
+                            .foregroundColor(waiting.color?.color ?? SnapshotColor.orange.color)
                     }
                 }
             }
@@ -462,7 +462,7 @@ private struct ColumnAlignment {
 /// when the next one does not fit, at each subview's own size. Used for a
 /// group item's Actions, whose labels the Bar writes and a single row in a
 /// 380-point Popup cannot always hold.
-private struct FlowLayout: Layout {
+struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
@@ -472,11 +472,17 @@ private struct FlowLayout: Layout {
         let totalHeight = rows.reduce(CGFloat(0)) { total, row in
             total + (row.map { sizes[$0].height }.max() ?? 0) + spacing
         }
-        let lastRowWidth = rows.last.map { row in
-            row.map { sizes[$0].width }.reduce(0, +) + spacing * CGFloat(row.count - 1)
-        } ?? 0
+        // The widest row, not the last: a wrapping container takes this
+        // width, so reporting the last (often shortest) row would make
+        // it re-wrap the buttons narrower than they need.
+        var widestRowWidth: CGFloat = 0
+        for row in rows {
+            var rowWidth = spacing * CGFloat(max(row.count - 1, 0))
+            for index in row { rowWidth += sizes[index].width }
+            widestRowWidth = max(widestRowWidth, rowWidth)
+        }
         return CGSize(
-            width: min(maximumWidth, lastRowWidth),
+            width: min(maximumWidth, widestRowWidth),
             height: rows.isEmpty ? 0 : totalHeight - spacing
         )
     }

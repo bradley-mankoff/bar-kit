@@ -28,7 +28,7 @@ bar-kit is public under the MIT licence, and a Bar depends on a numbered release
 
 The Bar builds one `Snapshot` value after each refresh — the same value it publishes to the status page — and hands each new value to the BarKitUI renderer's model object. The renderer draws the value's Label in the menu bar and its Sections in the Popup. The Bar formats every figure itself and the renderer never formats a number; the one exception is a Ticking time, whose text each renderer rebuilds from the instant the Snapshot carries. A Snapshot must never contain a password, token or account key, because the status page reads the same file.
 
-The renderer also tells the Bar when its Popup opens and closes, and it calls the one action handler the Bar passes in when a person presses a button, follows a link or sends a reply from the Popup. Refresh and Quit stay the Bar's own footer buttons, drawn under the Popup by the Bar's app.
+The renderer also tells the Bar when its Popup opens and closes, and it calls the one action handler the Bar passes in when a person presses a button, follows a link or sends a reply from the Popup. Refresh and Quit stay the Bar's own footer buttons: the Bar passes them to `BarPopupView`, which draws them under the Popup.
 
 ## The interface a Bar adopts
 
@@ -69,4 +69,4 @@ The app name has to be the Bar's executable product name, because the script ins
 
 ## Example snapshots
 
-The `Examples` folder holds one Snapshot file per Source, holding no real account data. A Bar's Manager can read the matching file to see the shape its own Snapshot needs, and both renderers test against these files. The words the project uses — Bar, Source, Label, Popup, Section, Ticking time, Looking — are defined in `GLOSSARY.md`.
+The `Examples` folder holds one Snapshot file per Source — `usage-bar.json`, `archon-bar.json` and `memory-bar.json` — holding no real account data. A Bar's Manager can read the matching file to see the shape its own Snapshot needs, and both renderers test against these files. The folder also holds the files the settings and Ticking time wording contracts test against — `usage-bar-settings.json` and `usage-bar-settings-set-cases.json` for Bar Settings, and `ticking-time.json` for the one shared Ticking time wording — and `popup-demo.mp4`, the video of the Popup drawing the three Example snapshots, which `scripts/make-demo-video.sh` regenerates. The words the project uses — Bar, Source, Label, Popup, Section, Ticking time, Looking — are defined in `GLOSSARY.md`.

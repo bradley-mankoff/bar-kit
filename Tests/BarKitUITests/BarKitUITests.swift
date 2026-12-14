@@ -4,13 +4,19 @@ import Foundation
 import SwiftUI
 import XCTest
 import BarSnapshot
-import BarKitUI
+// @testable so the FlowLayout test below can lay out fixed-size boxes
+// through the same Layout the Popup wraps its Action buttons in; every
+// other test crosses only the public seam.
+@testable import BarKitUI
 
 /// The seams are the ones a Bar crosses: the model object it hands each new
 /// Snapshot to, the Label image MenuBarExtra draws, and the Popup it shows.
 /// Tests read behaviour back through those public interfaces — the published
 /// Snapshot, the published Popup-open reading, the Label image itself, and
-/// an image rendered from the Popup — never through a view's internals.
+/// an image rendered from the Popup — never through a view's internals. The
+/// one exception is the FlowLayout test: it lays out fixed-size boxes through
+/// the internal Layout directly, because the Popup's fixed width gives no
+/// public reading of the width its sizeThatFits reports.
 final class BarKitUITests: XCTestCase {
     private var cancellables: Set<AnyCancellable> = []
 
@@ -588,8 +594,9 @@ final class BarKitUITests: XCTestCase {
     @MainActor
     func testThePopupDrawsAnOpenedReplyFieldAndAFailedActionSentence() throws {
         let snapshot = try exampleSnapshot("archon-bar")
+        let failureSentence = "That Run has already landed, so it cannot be approved."
         let model = BarSnapshotModel(snapshot: snapshot, actionHandler: { _ in
-            "That Run has already landed, so it cannot be approved."
+            failureSentence
         })
         expandEveryGroupItem(in: model)
         guard case .groups(let waiting) = snapshot.sections[0],
@@ -603,8 +610,82 @@ final class BarKitUITests: XCTestCase {
         model.activate(sendBack, on: waitingItem, at: waitingPath)
         model.setReplyText("Please add a screenshot.")
 
-        let renderer = ImageRenderer(content: BarPopupView(model: model))
-        XCTAssertNotNil(renderer.nsImage, "the Popup draws opened groups, their Actions, the reply field and the failure sentence")
+        XCTAssertEqual(
+            model.actionErrorMessage,
+            failureSentence,
+            "the failed approve leaves its one plain sentence on the model, for the Popup to draw"
+        )
+        XCTAssertEqual(
+            model.pendingReply,
+            BarPendingReply(itemId: waitingItem.id, path: waitingPath, actionId: "send-back", prompt: sendBack.prompt),
+            "the send-back reply is open on the waiting Run, for the Popup to draw its field"
+        )
+        XCTAssertEqual(model.replyText, "Please add a screenshot.", "the typed reply line is on the model")
+
+        // The same Popup with neither the reply open nor the failure
+        // sentence, and the same Popup with each one on its own: each
+        // drawn image must differ from the plain one, or that piece --
+        // the reply field, the failure sentence -- is not being drawn.
+        let plainModel = expandedModel(for: snapshot, failureSentence: failureSentence)
+        XCTAssertNil(plainModel.pendingReply, "the Popup without them has no reply open")
+        XCTAssertNil(plainModel.actionErrorMessage, "the Popup without them has no failure sentence")
+        let plainImage = try popupImage(of: plainModel)
+
+        let replyOnlyModel = expandedModel(for: snapshot, failureSentence: failureSentence)
+        replyOnlyModel.activate(sendBack, on: waitingItem, at: waitingPath)
+        replyOnlyModel.setReplyText("Please add a screenshot.")
+        XCTAssertNotNil(replyOnlyModel.pendingReply, "the reply-only Popup has the reply open")
+        XCTAssertNil(replyOnlyModel.actionErrorMessage, "the reply-only Popup has no failure sentence")
+
+        let failureOnlyModel = expandedModel(for: snapshot, failureSentence: failureSentence)
+        failureOnlyModel.activate(approve, on: waitingItem, at: waitingPath)
+        XCTAssertEqual(
+            failureOnlyModel.actionErrorMessage,
+            failureSentence,
+            "the failure-only Popup has the failure sentence"
+        )
+        XCTAssertNil(failureOnlyModel.pendingReply, "the failure-only Popup has no reply open")
+
+        XCTAssertNotEqual(
+            try popupImage(of: model).tiffRepresentation,
+            plainImage.tiffRepresentation,
+            "the drawn Popup with the reply field and the failure sentence differs from the Popup without them"
+        )
+        XCTAssertNotEqual(
+            try popupImage(of: replyOnlyModel).tiffRepresentation,
+            plainImage.tiffRepresentation,
+            "the drawn Popup with only the reply field open differs from the Popup without it, so the field is drawn"
+        )
+        XCTAssertNotEqual(
+            try popupImage(of: failureOnlyModel).tiffRepresentation,
+            plainImage.tiffRepresentation,
+            "the drawn Popup with only the failure sentence differs from the Popup without it, so the sentence is drawn"
+        )
+    }
+
+    // MARK: - The FlowLayout seam
+
+    @MainActor
+    func testFlowLayoutReportsTheWidestRowsWidthWhenItsRowsDiffer() throws {
+        // Boxes of 50, 40 and 20 points in a 100-point proposal with
+        // 6 points of spacing: the first row holds 50 + 6 + 40 = 96
+        // points, the second row holds the 20-point box alone.
+        // Clear, not a colour: only the boxes' sizes matter here, and no
+        // Snapshot Color word should be spelled as a SwiftUI colour outside
+        // SnapshotColor+SwiftUI.swift, even in a test.
+        let renderer = ImageRenderer(content: FlowLayout(spacing: 6) {
+            Color.clear.frame(width: 50, height: 10)
+            Color.clear.frame(width: 40, height: 10)
+            Color.clear.frame(width: 20, height: 10)
+        })
+        renderer.scale = 1
+        renderer.proposedSize = ProposedViewSize(width: 100, height: 100)
+
+        let image = try XCTUnwrap(renderer.nsImage, "the flowed boxes render to an image")
+        XCTAssertEqual(
+            image.size.width, 96,
+            "the layout reports the widest row's width (50 + 6 + 40), not the last row's, so a container wraps its Action buttons at the widest row"
+        )
     }
 
     // MARK: - Helpers
@@ -644,6 +725,26 @@ final class BarKitUITests: XCTestCase {
             .store(in: &cancellables)
         body()
         return changes
+    }
+
+    /// A model for `snapshot`, every group item opened, whose handler fails
+    /// with `failureSentence`: the plain Popup the reply-and-failure test
+    /// then reopens pieces of, one at a time.
+    private func expandedModel(for snapshot: Snapshot, failureSentence: String) -> BarSnapshotModel {
+        let model = BarSnapshotModel(snapshot: snapshot, actionHandler: { _ in
+            failureSentence
+        })
+        expandEveryGroupItem(in: model)
+        return model
+    }
+
+    /// The Popup drawn to an image at scale 1, so two drawings of it can be
+    /// compared pixel for pixel.
+    @MainActor
+    private func popupImage(of model: BarSnapshotModel) throws -> NSImage {
+        let renderer = ImageRenderer(content: BarPopupView(model: model))
+        renderer.scale = 1
+        return try XCTUnwrap(renderer.nsImage, "the Popup renders to an image")
     }
 
     /// Opens every group item that has children, nested, so the smoke render

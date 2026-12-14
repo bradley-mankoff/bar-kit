@@ -51,7 +51,7 @@ public enum SettingsConfigCommand {
                 let setInput = try checkedSetInput(input)
                 let newDocument = try document.applying(setInput.values)
                 let fileBytes = try write(newDocument)
-                try writeAtomically(fileBytes, to: settingsFile)
+                try AtomicFileWrite.write(fileBytes, to: settingsFile)
                 return try newDocument.encodedData()
             }
         default:
@@ -101,24 +101,5 @@ public enum SettingsConfigCommand {
             error: refusal
         ).encodedData()
         return SettingsConfigOutcome(status: 1, output: output ?? Data())
-    }
-
-    /// Replaces a settings file whole and atomically: the new bytes are
-    /// written beside the file, then renamed over it, creating the folder
-    /// when missing. A reader never sees half a file, and a failed write
-    /// leaves the old file as it was and no temporary file behind.
-    private static func writeAtomically(_ data: Data, to url: URL) throws {
-        let folder = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let temporary = folder.appendingPathComponent(
-            ".\(url.lastPathComponent).tmp-\(UUID().uuidString)"
-        )
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        try data.write(to: temporary, options: [.withoutOverwriting])
-        // Renaming beside the file over it is the atomic replace: a reader
-        // sees the old file whole or the new file whole, never half of either.
-        guard rename(temporary.path, url.path) == 0 else {
-            throw CocoaError(.fileWriteUnknown)
-        }
     }
 }

@@ -43,26 +43,10 @@ public struct SnapshotFile: Sendable {
     /// Snapshot file and renamed over it, so a reader never sees half a
     /// file.
     public func write(_ snapshot: Snapshot) throws {
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(
-            at: stateDirectory, withIntermediateDirectories: true
+        try AtomicFileWrite.write(
+            snapshot.encodedData(),
+            to: url(forSource: snapshot.source)
         )
-        let destination = url(forSource: snapshot.source)
-        let temporary = stateDirectory
-            .appendingPathComponent(".\(snapshot.source).json.tmp-\(UUID().uuidString)")
-        defer { try? fileManager.removeItem(at: temporary) }
-
-        // The rename over the Snapshot file below is what makes the write
-        // whole; writing the temporary file itself needs no atomic option.
-        try snapshot.encodedData().write(to: temporary)
-        if fileManager.fileExists(atPath: destination.path) {
-            try fileManager.replaceItem(
-                at: destination, withItemAt: temporary, backupItemName: nil,
-                options: [], resultingItemURL: nil
-            )
-        } else {
-            try fileManager.moveItem(at: temporary, to: destination)
-        }
     }
 
     /// How long a Wanted marker stays fresh, in seconds: "changed under

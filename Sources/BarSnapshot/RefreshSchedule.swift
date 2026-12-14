@@ -4,9 +4,11 @@ import Foundation
 /// while someone is Looking, every 60 seconds otherwise, at once when
 /// Looking starts, and not at all while the displays sleep. A Bar hands its
 /// reading to `run(refresh:)` and the schedule calls it on that cadence, so
-/// no Bar can refresh on its own interval instead — usage-bar, for one,
-/// asks the AI providers no more than once a minute because its Snapshot
-/// file follows the 60-second wait while nobody is Looking.
+/// no Bar can refresh on its own interval instead. The schedule caches
+/// nothing and enforces no limit of its own on what a refresh does: it
+/// calls the Bar's refresh closure on the cadence above — every 15
+/// seconds while someone is Looking, even though that is well under a
+/// minute — and what that closure reads or asks is the Bar's own affair.
 ///
 /// The schedule reads Looking itself, from the Popup-open signal the Bar
 /// passes in and the Wanted marker `SnapshotFile` checks against the
