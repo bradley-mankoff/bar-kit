@@ -64,13 +64,10 @@ public struct SnapshotFile: Sendable {
         let snapshot: Snapshot
         do {
             snapshot = try Snapshot.decode(encoded)
-        } catch let error as SnapshotSchemaError {
-            // A wrong schema already refuses in one plain sentence naming
-            // both schemas (see SnapshotSchemaError); keep that refusal and
-            // its type rather than wrapping it in this writer's words.
-            throw error
         } catch {
-            throw EncodedSnapshotRefusal.undecodable(source: source)
+            // A wrong schema keeps its own SnapshotSchemaError refusal.
+            throw (error as? SnapshotSchemaError)
+                ?? EncodedSnapshotRefusal.undecodable(source: source)
         }
         guard snapshot.source == source else {
             throw EncodedSnapshotRefusal.sourceMismatch(
