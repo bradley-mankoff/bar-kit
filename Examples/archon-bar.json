@@ -1,0 +1,170 @@
+{
+  "schema": "bar-snapshot/1",
+  "source": "archon-bar",
+  "title": "Archon",
+  "generatedAt": "2026-12-13T18:00:00Z",
+  "refreshSeconds": 15,
+  "label": {
+    "text": "▶ 3",
+    "color": "red"
+  },
+  "sections": [
+    {
+      "kind": "groups",
+      "id": "waiting",
+      "title": "Waiting on you",
+      "items": [
+        {
+          "id": "run-example-waiting",
+          "title": "factory · fac-example",
+          "subtitle": "Approve landing the change?",
+          "value": {
+            "text": "12m",
+            "since": "2026-12-13T17:48:00Z"
+          },
+          "waiting": {
+            "text": "3m"
+          },
+          "tags": {
+            "project": "factory",
+            "pane": "pm-factory",
+            "bead": "fac-example"
+          },
+          "actions": [
+            {
+              "id": "play-demo",
+              "label": "Play the demo video",
+              "symbol": "play.circle",
+              "kind": "button"
+            },
+            {
+              "id": "approve",
+              "label": "Approve and land the change",
+              "symbol": "checkmark.circle",
+              "kind": "button"
+            },
+            {
+              "id": "send-back",
+              "label": "Send back",
+              "symbol": "arrow.uturn.backward.circle",
+              "kind": "reply",
+              "prompt": "What should change?"
+            },
+            {
+              "id": "go-to-manager-pane",
+              "label": "Go to pm-factory in herdr",
+              "symbol": "arrow.up.forward.square",
+              "kind": "button"
+            },
+            {
+              "id": "open-run",
+              "label": "Open this Run",
+              "kind": "link",
+              "url": "https://example.invalid/runs/run-example-waiting"
+            }
+          ],
+          "children": [
+            {
+              "id": "build",
+              "title": "build",
+              "subtitle": "Muse Spark · max",
+              "value": {
+                "text": "9m"
+              }
+            },
+            {
+              "id": "check",
+              "title": "check",
+              "value": {
+                "text": "3m",
+                "since": "2026-12-13T17:57:00Z"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "groups",
+      "id": "working",
+      "items": [
+        {
+          "id": "run-example-working",
+          "title": "bar-kit · bar-kit-ssb.1.1",
+          "value": {
+            "text": "4m",
+            "since": "2026-12-13T17:56:00Z"
+          },
+          "tags": {
+            "project": "bar-kit",
+            "pane": "pm-bar-kit",
+            "bead": "bar-kit-ssb.1.1"
+          },
+          "actions": [
+            {
+              "id": "go-to-manager-pane",
+              "label": "Go to pm-bar-kit in herdr",
+              "symbol": "arrow.up.forward.square",
+              "kind": "button"
+            }
+          ],
+          "children": [
+            {
+              "id": "work",
+              "title": "work",
+              "subtitle": "DeepSeek V4.1 Flash",
+              "value": {
+                "text": "4m",
+                "since": "2026-12-13T17:56:00Z"
+              }
+            },
+            {
+              "id": "review",
+              "title": "review",
+              "value": {
+                "text": "Skipped"
+              }
+            }
+          ]
+        },
+        {
+          "id": "run-example-done-node",
+          "title": "usage-bar · usage-example",
+          "value": {
+            "text": "26m",
+            "since": "2026-12-13T17:34:00Z"
+          },
+          "tags": {
+            "project": "usage-bar",
+            "pane": "pm-usage-bar",
+            "bead": "usage-example"
+          },
+          "children": [
+            {
+              "id": "work",
+              "title": "work",
+              "value": {
+                "text": "21m"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "notice",
+      "text": "Could not read one Run's nodes.",
+      "color": "red"
+    },
+    {
+      "kind": "links",
+      "items": [
+        {
+          "id": "factory-status",
+          "title": "Factory status page",
+          "url": "https://example.invalid/status"
+        }
+      ]
+    }
+  ]
+}

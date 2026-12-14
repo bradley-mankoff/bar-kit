@@ -1,0 +1,193 @@
+{
+  "schema": "bar-config/1",
+  "source": "usage-bar",
+  "title": "Usage Bar Settings",
+  "fields": [
+    {
+      "id": "providers",
+      "name": "Providers shown",
+      "help": "The providers whose cards the Popup shows, in order.",
+      "group": "Providers",
+      "kind": "choices",
+      "choices": [
+        { "id": "claude", "text": "Claude" },
+        { "id": "opencode-go", "text": "OpenCode Go" },
+        { "id": "codex", "text": "Codex" },
+        { "id": "openrouter", "text": "OpenRouter" }
+      ],
+      "value": ["claude", "opencode-go", "codex", "openrouter"]
+    },
+    {
+      "id": "labelProvider",
+      "name": "Provider in the Label",
+      "help": "The provider whose figures make up the menu bar Label.",
+      "group": "Providers",
+      "kind": "choice",
+      "choices": [
+        { "id": "claude", "text": "Claude" },
+        { "id": "opencode-go", "text": "OpenCode Go" },
+        { "id": "codex", "text": "Codex" },
+        { "id": "openrouter", "text": "OpenRouter" }
+      ],
+      "value": "claude"
+    },
+    {
+      "id": "showUnavailable",
+      "name": "Show unavailable providers",
+      "help": "Show a provider card even when its usage could not be read.",
+      "group": "Providers",
+      "kind": "toggle",
+      "value": false
+    },
+    {
+      "id": "refreshSeconds",
+      "name": "Refresh every",
+      "help": "How often the Bar asks the providers for fresh usage.",
+      "group": "Usage",
+      "kind": "number",
+      "min": 60,
+      "max": 3600,
+      "step": 60,
+      "unit": "seconds",
+      "value": 300
+    },
+    {
+      "id": "links",
+      "name": "Link cards",
+      "help": "Extra cards after the provider cards, each a title and the address its button opens.",
+      "group": "Link cards",
+      "kind": "entries",
+      "entryFields": [
+        {
+          "id": "title",
+          "name": "Title",
+          "kind": "text",
+          "value": ""
+        },
+        {
+          "id": "url",
+          "name": "Address",
+          "kind": "text",
+          "pattern": "^https://[^\\s]+$",
+          "value": ""
+        }
+      ],
+      "value": [
+        { "title": "OpenRouter", "url": "https://openrouter.ai/activity" },
+        { "title": "Claude", "url": "https://claude.ai" }
+      ]
+    },
+    {
+      "id": "chain",
+      "name": "Chain",
+      "help": "An example entries field shaped like pi-chains' Chains: one model at one thinking level, on a group of seats, optionally fast.",
+      "group": "Chains",
+      "kind": "entries",
+      "entryFields": [
+        {
+          "id": "model",
+          "name": "Model",
+          "kind": "choice",
+          "choices": [
+            { "id": "claude-bridge/claude-opus-5-5", "text": "Claude Opus 5.5" },
+            { "id": "gpt-6.1-sol", "text": "GPT 6.1 Sol" }
+          ],
+          "value": "claude-bridge/claude-opus-5-5"
+        },
+        {
+          "id": "thinking",
+          "name": "Thinking",
+          "kind": "choice",
+          "choices": [
+            { "id": "off", "text": "Off" },
+            { "id": "minimal", "text": "Minimal" },
+            { "id": "low", "text": "Low" },
+            { "id": "medium", "text": "Medium" },
+            { "id": "high", "text": "High" },
+            { "id": "xhigh", "text": "Extra high" }
+          ],
+          "value": "medium"
+        },
+        {
+          "id": "seats",
+          "name": "Seats",
+          "kind": "choices",
+          "choices": [
+            { "id": "codex-a", "text": "Codex A" },
+            { "id": "codex-b", "text": "Codex B" },
+            { "id": "claude-work", "text": "Claude Work" }
+          ],
+          "value": ["codex-a"]
+        },
+        {
+          "id": "fast",
+          "name": "Fast",
+          "kind": "toggle",
+          "value": false
+        },
+        {
+          "id": "percent",
+          "name": "Percent of requests",
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "unit": "%",
+          "value": 50
+        }
+      ],
+      "value": [
+        {
+          "model": "claude-bridge/claude-opus-5-5",
+          "thinking": "high",
+          "seats": ["codex-a", "codex-b"],
+          "fast": true,
+          "percent": 80
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "thinking": "medium",
+          "seats": ["codex-a"],
+          "fast": false,
+          "percent": 20
+        }
+      ]
+    },
+    {
+      "id": "moveThreshold.claudeWork",
+      "name": "Claude Work move threshold",
+      "help": "The percent of the five-hour window at which sessions leave this login on purpose.",
+      "group": "Move thresholds",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "value": 95
+    },
+    {
+      "id": "moveThreshold.codexA",
+      "name": "Codex A move threshold",
+      "help": "The percent of the five-hour window at which sessions leave this login on purpose.",
+      "group": "Move thresholds",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "value": 90
+    },
+    {
+      "id": "moveThreshold.openCodeGo",
+      "name": "OpenCode Go move threshold",
+      "help": "The percent of the five-hour window at which sessions leave this login on purpose.",
+      "group": "Move thresholds",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "value": 95
+    }
+  ]
+}

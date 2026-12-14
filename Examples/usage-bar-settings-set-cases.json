@@ -1,0 +1,199 @@
+{
+  "schema": "bar-config-set-cases/1",
+  "document": "usage-bar-settings.json",
+  "cases": [
+    {
+      "name": "providers shown and their order, and the Label provider, can be set",
+      "values": {
+        "providers": ["codex", "claude"],
+        "labelProvider": "codex",
+        "showUnavailable": true
+      },
+      "accepted": true
+    },
+    {
+      "name": "the refresh interval can be set on its step",
+      "values": { "refreshSeconds": 600 },
+      "accepted": true
+    },
+    {
+      "name": "link cards can be set as entries",
+      "values": {
+        "links": [
+          { "title": "OpenRouter", "url": "https://openrouter.ai/activity" }
+        ]
+      },
+      "accepted": true
+    },
+    {
+      "name": "link cards can be cleared",
+      "values": { "links": [] },
+      "accepted": true
+    },
+    {
+      "name": "a Chains-like entry can be set",
+      "values": {
+        "chain": [
+          {
+            "model": "gpt-6.1-sol",
+            "thinking": "high",
+            "seats": ["codex-a", "codex-b"],
+            "fast": true,
+            "percent": 50
+          }
+        ]
+      },
+      "accepted": true
+    },
+    {
+      "name": "a grouped per-login move threshold can be set",
+      "values": { "moveThreshold.codexA": 85 },
+      "accepted": true
+    },
+    {
+      "name": "a choice outside its choices is refused",
+      "values": { "labelProvider": "gemini" },
+      "accepted": false,
+      "field": "labelProvider"
+    },
+    {
+      "name": "a choices value naming an unknown choice is refused",
+      "values": { "providers": ["claude", "gemini"] },
+      "accepted": false,
+      "field": "providers"
+    },
+    {
+      "name": "a repeated choice is refused",
+      "values": { "providers": ["claude", "claude"] },
+      "accepted": false,
+      "field": "providers"
+    },
+    {
+      "name": "a number below its minimum is refused",
+      "values": { "refreshSeconds": 30 },
+      "accepted": false,
+      "field": "refreshSeconds"
+    },
+    {
+      "name": "a number above its maximum is refused",
+      "values": { "refreshSeconds": 7200 },
+      "accepted": false,
+      "field": "refreshSeconds"
+    },
+    {
+      "name": "a number off its step is refused",
+      "values": { "refreshSeconds": 90 },
+      "accepted": false,
+      "field": "refreshSeconds"
+    },
+    {
+      "name": "a number given as text is refused",
+      "values": { "refreshSeconds": "600" },
+      "accepted": false,
+      "field": "refreshSeconds"
+    },
+    {
+      "name": "a text failing its pattern is refused",
+      "values": {
+        "links": [
+          { "title": "Example", "url": "http://example.com" }
+        ]
+      },
+      "accepted": false,
+      "field": "links"
+    },
+    {
+      "name": "an entry naming an unknown entry field is refused",
+      "values": {
+        "links": [
+          { "title": "Example", "url": "https://example.com", "icon": "star" }
+        ]
+      },
+      "accepted": false,
+      "field": "links"
+    },
+    {
+      "name": "a Chains entry whose model choice is outside its choices is refused",
+      "values": {
+        "chain": [
+          {
+            "model": "gemini/example",
+            "thinking": "high",
+            "seats": ["codex-a"],
+            "fast": false,
+            "percent": 50
+          }
+        ]
+      },
+      "accepted": false,
+      "field": "chain"
+    },
+    {
+      "name": "a Chains entry whose seats choice is outside its choices is refused",
+      "values": {
+        "chain": [
+          {
+            "model": "gpt-6.1-sol",
+            "thinking": "high",
+            "seats": ["gemini-a"],
+            "fast": false,
+            "percent": 50
+          }
+        ]
+      },
+      "accepted": false,
+      "field": "chain"
+    },
+    {
+      "name": "a Chains entry whose percent number is above its maximum is refused",
+      "values": {
+        "chain": [
+          {
+            "model": "gpt-6.1-sol",
+            "thinking": "high",
+            "seats": ["codex-a"],
+            "fast": false,
+            "percent": 9999
+          }
+        ]
+      },
+      "accepted": false,
+      "field": "chain"
+    },
+    {
+      "name": "a Chains entry leaving out its entry fields is refused",
+      "values": { "chain": [{}] },
+      "accepted": false,
+      "field": "chain"
+    },
+    {
+      "name": "a link entry leaving out its address is refused",
+      "values": {
+        "links": [
+          { "title": "Example" }
+        ]
+      },
+      "accepted": false,
+      "field": "links"
+    },
+    {
+      "name": "a toggle given as text is refused",
+      "values": { "showUnavailable": "yes" },
+      "accepted": false,
+      "field": "showUnavailable"
+    },
+    {
+      "name": "an unknown field id is refused",
+      "values": { "noSuchSetting": true },
+      "accepted": false,
+      "field": "noSuchSetting"
+    },
+    {
+      "name": "a wrong schema is refused with no field",
+      "schema": "bar-config/99",
+      "values": { "refreshSeconds": 600 },
+      "accepted": false,
+      "field": null
+    }
+  ]
+}

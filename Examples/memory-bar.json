@@ -1,0 +1,164 @@
+{
+  "schema": "bar-snapshot/1",
+  "source": "memory-bar",
+  "title": "Memory",
+  "generatedAt": "2026-12-13T18:00:00Z",
+  "refreshSeconds": 60,
+  "label": {
+    "text": "47G · 46%",
+    "color": "yellow"
+  },
+  "sections": [
+    {
+      "kind": "figures",
+      "id": "memory",
+      "title": "Memory",
+      "items": [
+        {
+          "id": "memory-used",
+          "name": "Memory Used",
+          "value": {
+            "text": "47.21 GB",
+            "value": 47.21,
+            "unit": "GB"
+          }
+        },
+        {
+          "id": "physical-memory",
+          "name": "Physical Memory",
+          "value": {
+            "text": "64.00 GB",
+            "value": 64,
+            "unit": "GB"
+          }
+        },
+        {
+          "id": "cached-files",
+          "name": "Cached Files",
+          "value": {
+            "text": "8.40 GB",
+            "value": 8.4,
+            "unit": "GB"
+          }
+        },
+        {
+          "id": "swap-used",
+          "name": "Swap Used",
+          "value": {
+            "text": "1.10 GB",
+            "value": 1.1,
+            "unit": "GB"
+          }
+        },
+        {
+          "id": "app-memory",
+          "name": "App Memory",
+          "value": {
+            "text": "20.30 GB",
+            "value": 20.3,
+            "unit": "GB"
+          }
+        },
+        {
+          "id": "wired-memory",
+          "name": "Wired Memory",
+          "value": {
+            "text": "9.80 GB",
+            "value": 9.8,
+            "unit": "GB"
+          }
+        },
+        {
+          "id": "compressed",
+          "name": "Compressed",
+          "value": {
+            "text": "6.20 GB",
+            "value": 6.2,
+            "unit": "GB"
+          }
+        },
+        {
+          "id": "total-cpu-used",
+          "name": "Total CPU Used",
+          "value": {
+            "text": "46%",
+            "value": 46,
+            "unit": "%"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "list",
+      "id": "processes",
+      "title": "Processes",
+      "searchable": true,
+      "searchColumn": "name",
+      "note": "Sizes approximate",
+      "columns": [
+        {
+          "id": "name",
+          "title": "Process Name"
+        },
+        {
+          "id": "footprint",
+          "title": "Memory footprint",
+          "align": "right"
+        }
+      ],
+      "rows": [
+        {
+          "id": "101",
+          "cells": {
+            "name": {
+              "text": "Safari Web Content"
+            },
+            "footprint": {
+              "text": "1.2 GB",
+              "value": 1.2,
+              "unit": "GB"
+            }
+          }
+        },
+        {
+          "id": "102",
+          "cells": {
+            "name": {
+              "text": "WindowServer"
+            },
+            "footprint": {
+              "text": "812.4 MB",
+              "value": 812.4,
+              "unit": "MB"
+            }
+          }
+        },
+        {
+          "id": "0",
+          "cells": {
+            "name": {
+              "text": "kernel_task"
+            },
+            "footprint": {
+              "text": "Unavailable",
+              "value": null
+            }
+          }
+        },
+        {
+          "id": "103",
+          "cells": {
+            "name": {
+              "text": "Ghostty"
+            },
+            "footprint": {
+              "text": "240.0 MB",
+              "value": 240,
+              "unit": "MB"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
