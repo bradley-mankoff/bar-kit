@@ -75,8 +75,10 @@ public struct RefreshSchedule: Sendable {
     /// is Looking and every 60 seconds otherwise, at once when Looking
     /// starts mid-wait, and not at all while the displays sleep — waking
     /// refreshes at once, whether or not Looking started unseen while the
-    /// displays slept. A Bar's own cheaper readings may run more often;
-    /// this `refresh` is the reading behind its Snapshot file.
+    /// displays slept. The Label follows this same schedule — a Bar does
+    /// not refresh its Label more often — because each menu bar redraw
+    /// costs about 35 to 40 milliseconds of CPU per display, so the
+    /// reading behind its Snapshot file is the only reading it makes.
     public func run(refresh: @escaping @Sendable () async -> Void) async throws {
         while true {
             // While the displays sleep there is no refresh at all. Poll the

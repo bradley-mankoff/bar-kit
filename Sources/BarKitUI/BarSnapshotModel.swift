@@ -22,8 +22,8 @@ public struct BarActionRequest: Equatable, Sendable {
 /// Popup shows when it failed.
 public typealias BarActionHandler = (BarActionRequest) -> String?
 
-/// Where one group item sits in a Snapshot: the position of its Section,
-/// then the item ids from the Section's top item down to the item itself.
+/// Where one group item sits in a Snapshot: its `groups` Section, then
+/// the item ids from the Section's top item down to the item itself.
 /// A bare item id does not say where an item is — archon-bar's Example
 /// repeats the child id "work" under two Runs — so opened items and a
 /// pending reply are kept by their path, and opening one "work" never
@@ -31,19 +31,38 @@ public typealias BarActionHandler = (BarActionRequest) -> String?
 /// currently holds; a refresh that keeps the same Sections and items in
 /// the same places keeps the same paths.
 public struct GroupItemPath: Hashable, Sendable {
-    /// The position of the item's `groups` Section in the Snapshot.
-    public var sectionIndex: Int
+    /// Which `groups` Section an item sits in.
+    ///
+    /// A Section with an id is keyed by that id, so its items stay put
+    /// when a Section before it comes or goes — archon-bar's waiting
+    /// Section appears only while a Run waits on the person, and the
+    /// working Section moving between positions must not close every
+    /// Run the person opened. A Section without an id has nothing stabler
+    /// to key by, so it is keyed by its position.
+    public enum SectionKey: Hashable, Sendable {
+        case id(String)
+        case position(Int)
+    }
+
+    /// The item's Section, keyed as above.
+    public var sectionKey: SectionKey
     /// Item ids from the Section's top item down to this item, inclusive.
     public var itemIds: [String]
 
-    public init(sectionIndex: Int, itemIds: [String]) {
-        self.sectionIndex = sectionIndex
+    public init(sectionKey: SectionKey, itemIds: [String]) {
+        self.sectionKey = sectionKey
         self.itemIds = itemIds
+    }
+
+    /// The key for one Section of a Snapshot: its id when it has one,
+    /// otherwise its position in the Snapshot's Sections.
+    public static func sectionKey(for section: SnapshotSection, at position: Int) -> SectionKey {
+        section.id.map(SectionKey.id) ?? .position(position)
     }
 
     /// The path of a child of the item at this path.
     public func appending(_ itemId: String) -> GroupItemPath {
-        GroupItemPath(sectionIndex: sectionIndex, itemIds: itemIds + [itemId])
+        GroupItemPath(sectionKey: sectionKey, itemIds: itemIds + [itemId])
     }
 }
 
@@ -342,9 +361,10 @@ public final class BarSnapshotModel: ObservableObject {
             case .list(let list):
                 currentListKeys.insert(Self.listKey(for: list))
             case .groups(let groups):
+                let sectionKey = GroupItemPath.sectionKey(for: section, at: sectionIndex)
                 for item in groups.items {
                     collectPaths(
-                        of: item, inSection: sectionIndex, ancestors: [],
+                        of: item, inSection: sectionKey, ancestors: [],
                         into: &groupPaths
                     )
                 }
@@ -361,16 +381,16 @@ public final class BarSnapshotModel: ObservableObject {
     }
 
     private func collectPaths(
-        of item: GroupItem, inSection sectionIndex: Int,
+        of item: GroupItem, inSection sectionKey: GroupItemPath.SectionKey,
         ancestors: [String], into paths: inout Set<GroupItemPath>
     ) {
         let path = GroupItemPath(
-            sectionIndex: sectionIndex, itemIds: ancestors + [item.id]
+            sectionKey: sectionKey, itemIds: ancestors + [item.id]
         )
         paths.insert(path)
         for child in item.children ?? [] {
             collectPaths(
-                of: child, inSection: sectionIndex,
+                of: child, inSection: sectionKey,
                 ancestors: path.itemIds, into: &paths
             )
         }

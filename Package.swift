@@ -12,15 +12,17 @@ let package = Package(
     products: [
         .library(name: "BarSnapshot", targets: ["BarSnapshot"]),
         .library(name: "BarKitUI", targets: ["BarKitUI"]),
-        // The demo harness: a window (or, with --capture-video, still frames)
-        // showing the Popup drawing the three Example snapshots, driven
-        // through the model exactly as a Bar's Popup is. Nothing internal
-        // is shown; it exists so the renderer can be judged by eye.
-        .executable(name: "BarKitDemo", targets: ["BarKitDemo"]),
+        // No BarKitDemo product: the demo harness below is an executable
+        // target inside this repository only, so a Bar depending on bar-kit
+        // never sees it, and `swift run BarKitDemo` still works here.
     ],
     targets: [
         .target(name: "BarSnapshot", path: "Sources/BarSnapshot"),
         .target(name: "BarKitUI", dependencies: ["BarSnapshot"], path: "Sources/BarKitUI"),
+        // The demo harness: a window (or, with --capture-video, still frames)
+        // showing the Popup drawing the three Example snapshots, driven
+        // through the model exactly as a Bar's Popup is. Nothing internal
+        // is shown; it exists so the renderer can be judged by eye.
         .executableTarget(
             name: "BarKitDemo", dependencies: ["BarKitUI", "BarSnapshot"],
             path: "Sources/BarKitDemo"

@@ -156,13 +156,13 @@ func listSection(in snapshot: Snapshot) -> ListSection {
 }
 
 func groupItem(id: String, in snapshot: Snapshot) -> (item: GroupItem, path: GroupItemPath) {
-    func find(_ item: GroupItem, sectionIndex: Int, ancestors: [String]) -> (GroupItem, GroupItemPath)? {
+    func find(_ item: GroupItem, sectionKey: GroupItemPath.SectionKey, ancestors: [String]) -> (GroupItem, GroupItemPath)? {
         let itemIds = ancestors + [item.id]
         if item.id == id {
-            return (item, GroupItemPath(sectionIndex: sectionIndex, itemIds: itemIds))
+            return (item, GroupItemPath(sectionKey: sectionKey, itemIds: itemIds))
         }
         for child in item.children ?? [] {
-            if let found = find(child, sectionIndex: sectionIndex, ancestors: itemIds) {
+            if let found = find(child, sectionKey: sectionKey, ancestors: itemIds) {
                 return found
             }
         }
@@ -170,8 +170,9 @@ func groupItem(id: String, in snapshot: Snapshot) -> (item: GroupItem, path: Gro
     }
     for (sectionIndex, section) in snapshot.sections.enumerated() {
         if case .groups(let groups) = section {
+            let sectionKey = GroupItemPath.sectionKey(for: section, at: sectionIndex)
             for item in groups.items {
-                if let found = find(item, sectionIndex: sectionIndex, ancestors: []) {
+                if let found = find(item, sectionKey: sectionKey, ancestors: []) {
                     return found
                 }
             }

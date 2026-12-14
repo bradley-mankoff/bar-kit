@@ -17,7 +17,11 @@ final class BarKitUITests: XCTestCase {
     /// The path of the "run-1" item the Action and expansion tests put in
     /// a Snapshot's first Section, named once instead of spelling the
     /// same section-and-ids pair into every test that presses it.
-    private let firstRunPath = GroupItemPath(sectionIndex: 0, itemIds: ["run-1"])
+    private let firstRunPath = GroupItemPath(sectionKey: .position(0), itemIds: ["run-1"])
+
+    /// The path of archon-bar's Example working Run in its "working"
+    /// Section, named once for the tests that open it or reply on it.
+    private let workingRunPath = GroupItemPath(sectionKey: .id("working"), itemIds: ["run-example-working"])
 
     override func tearDown() {
         cancellables.removeAll()
@@ -359,7 +363,7 @@ final class BarKitUITests: XCTestCase {
             source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
             sections: [.groups(GroupsSection(items: [run]))]
         ))
-        let childPath = GroupItemPath(sectionIndex: 0, itemIds: ["run-1", "work"])
+        let childPath = GroupItemPath(sectionKey: .position(0), itemIds: ["run-1", "work"])
         XCTAssertFalse(model.isExpanded(at: firstRunPath), "a group item starts closed")
         model.toggleExpanded(at: firstRunPath)
         XCTAssertTrue(model.isExpanded(at: firstRunPath), "toggling opens the item in place")
@@ -372,15 +376,45 @@ final class BarKitUITests: XCTestCase {
     func testOpeningOneRunsWorkNodeDoesNotOpenTheOtherRunsWorkNode() throws {
         // archon-bar's Example repeats the child id "work": one under
         // run-example-working and one under run-example-done-node, both in
-        // the second Section. Bare ids cannot tell them apart; paths can.
+        // the working Section. Bare ids cannot tell them apart; paths can.
         let model = BarSnapshotModel(snapshot: try exampleSnapshot("archon-bar"))
-        let workingWork = GroupItemPath(sectionIndex: 1, itemIds: ["run-example-working", "work"])
-        let doneWork = GroupItemPath(sectionIndex: 1, itemIds: ["run-example-done-node", "work"])
+        let workingWork = GroupItemPath(sectionKey: .id("working"), itemIds: ["run-example-working", "work"])
+        let doneWork = GroupItemPath(sectionKey: .id("working"), itemIds: ["run-example-done-node", "work"])
 
         model.toggleExpanded(at: workingWork)
 
         XCTAssertTrue(model.isExpanded(at: workingWork), "toggling opens that work node")
         XCTAssertFalse(model.isExpanded(at: doneWork), "the other Run's work node, with the same id, stays closed")
+    }
+
+    func testAnOpenedItemInTheWorkingSectionStaysOpenWhenTheWaitingSectionGoes() throws {
+        // archon-bar's Example puts its working Runs in the Section with
+        // id "working", after the waiting Section: when no Run is waiting
+        // that first Section is gone and the working Section is first, so
+        // a path keyed by position would point at nothing on the refresh.
+        let snapshot = try exampleSnapshot("archon-bar")
+        let model = BarSnapshotModel(snapshot: snapshot)
+        model.toggleExpanded(at: workingRunPath)
+
+        model.setSnapshot(snapshotWithoutWaitingSection(snapshot))
+
+        XCTAssertTrue(model.isExpanded(at: workingRunPath), "an opened Run stays open when the section before its own comes or goes")
+    }
+
+    func testAReplyOpenedInTheWorkingSectionSurvivesTheWaitingSectionGoing() throws {
+        let snapshot = try exampleSnapshot("archon-bar")
+        let model = BarSnapshotModel(snapshot: snapshot, actionHandler: { _ in nil })
+        guard case .groups(let working) = snapshot.sections[1],
+              let workingRun = working.items.first(where: { $0.id == "run-example-working" })
+        else { return XCTFail("archon-bar's Example has a working Run in its working Section") }
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply, prompt: "What should change?")
+        model.activate(sendBack, on: workingRun, at: workingRunPath)
+        model.setReplyText("Please add a screenshot.")
+
+        model.setSnapshot(snapshotWithoutWaitingSection(snapshot))
+
+        XCTAssertEqual(model.pendingReply, BarPendingReply(itemId: "run-example-working", path: workingRunPath, actionId: "send-back", prompt: "What should change?"), "a reply being typed stays on its Run when the section before its own comes or goes")
+        XCTAssertEqual(model.replyText, "Please add a screenshot.", "and the typed line is still there")
     }
 
     func testAReplyIsPendingOnlyOnTheWorkNodeItWasPressedOn() throws {
@@ -392,11 +426,11 @@ final class BarKitUITests: XCTestCase {
         else { return XCTFail("archon-bar's Example has a second working Run with a work node") }
         let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply, prompt: "What should change?")
 
-        model.activate(sendBack, on: work, at: GroupItemPath(sectionIndex: 1, itemIds: ["run-example-done-node", "work"]))
+        model.activate(sendBack, on: work, at: GroupItemPath(sectionKey: .id("working"), itemIds: ["run-example-done-node", "work"]))
 
         XCTAssertEqual(
             model.pendingReply,
-            BarPendingReply(itemId: "work", path: GroupItemPath(sectionIndex: 1, itemIds: ["run-example-done-node", "work"]), actionId: "send-back", prompt: "What should change?"),
+            BarPendingReply(itemId: "work", path: GroupItemPath(sectionKey: .id("working"), itemIds: ["run-example-done-node", "work"]), actionId: "send-back", prompt: "What should change?"),
             "the reply field belongs to the pressed work node at its path, not to the other Run's work node with the same id"
         )
     }
@@ -564,7 +598,7 @@ final class BarKitUITests: XCTestCase {
               let sendBack = waitingItem.actions?.first(where: { $0.id == "send-back" })
         else { return XCTFail("archon-bar's Example has a waiting Run with approve and send-back Actions") }
 
-        let waitingPath = GroupItemPath(sectionIndex: 0, itemIds: [waitingItem.id])
+        let waitingPath = GroupItemPath(sectionKey: .id("waiting"), itemIds: [waitingItem.id])
         model.activate(approve, on: waitingItem, at: waitingPath)
         model.activate(sendBack, on: waitingItem, at: waitingPath)
         model.setReplyText("Please add a screenshot.")
@@ -582,6 +616,14 @@ final class BarKitUITests: XCTestCase {
             .deletingLastPathComponent()  // Tests
             .deletingLastPathComponent()  // the package root
             .appendingPathComponent("Examples", isDirectory: true)
+    }
+
+    /// archon-bar's Example Snapshot without its waiting Section: the
+    /// same Snapshot a refresh hands the model when no Run is waiting.
+    private func snapshotWithoutWaitingSection(_ snapshot: Snapshot) -> Snapshot {
+        var copy = snapshot
+        copy.sections.removeAll { $0.id == "waiting" }
+        return copy
     }
 
     private func exampleSnapshot(_ source: String) throws -> Snapshot {
@@ -611,7 +653,7 @@ final class BarKitUITests: XCTestCase {
         for (sectionIndex, section) in snapshot.sections.enumerated() {
             guard case .groups(let groups) = section else { continue }
             func open(_ item: GroupItem, ancestors: [String]) {
-                let path = GroupItemPath(sectionIndex: sectionIndex, itemIds: ancestors + [item.id])
+                let path = GroupItemPath(sectionKey: GroupItemPath.sectionKey(for: section, at: sectionIndex), itemIds: ancestors + [item.id])
                 if item.children?.isEmpty == false { model.toggleExpanded(at: path) }
                 item.children?.forEach { open($0, ancestors: path.itemIds) }
             }

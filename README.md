@@ -30,11 +30,23 @@ The Bar builds one `Snapshot` value after each refresh — the same value it pub
 
 The renderer also tells the Bar when its Popup opens and closes, and it calls the one action handler the Bar passes in when a person presses a button, follows a link or sends a reply from the Popup. Refresh and Quit stay the Bar's own footer buttons, drawn under the Popup by the Bar's app.
 
+## The interface a Bar adopts
+
+A Bar's Manager wires these calls into the Bar's app, its `<source>-snapshot` command and, when the Bar has settings, its `<source>-config` command:
+
+- `BarSnapshotModel.setSnapshot` — the Bar hands the model each new Snapshot it builds after a refresh (and may pass the first Snapshot to the model when it creates it, so the menu bar is never blank at launch).
+- `BarLabelView` — the Bar puts this view in its `MenuBarExtra` label closure, so the menu bar shows the model's Label and redraws only when that Label's text or color changes.
+- `BarPopupView(model:footer:)` — the Bar shows this view as its `MenuBarExtra` contents with the model, passing its own Refresh and Quit buttons in as the footer, because those buttons are not part of the Snapshot.
+- `RefreshSchedule.run` — the Bar builds a `RefreshSchedule` for its Source, feeding it its Popup-open and displays-asleep readings, and awaits `run(refresh:)` with the closure that performs one refresh.
+- `SnapshotFile.write` — after each refresh the Bar calls `write` on a `SnapshotFile` with the new Snapshot, which replaces `~/.local/state/bars/<source>.json` whole so the status page never reads half a document.
+- `SettingsConfigCommand` — the Bar's `<source>-config` command calls `SettingsConfigCommand.run` with its own functions to read its settings file into a document and to turn a checked new document back into file bytes, and prints the outcome it returns.
+- `SettingsFileWatcher` — the running Bar starts a watcher on its settings file and applies its new settings when the watcher calls it, instead of waiting for its next launch.
+
 ## Save the Snapshot file and follow the schedule
 
 After each refresh, the Bar saves its Snapshot whole to `~/.local/state/bars/<source>.json`, written beside the file and then renamed over it, so a reader never sees half a document. The name has to be the Bar's Source: `usage-bar`, `archon-bar` or `memory-bar`.
 
-A Bar refreshes every 15 seconds while someone is Looking and every 60 seconds otherwise. Looking means the Bar's Popup is open, or the status page has touched `~/.local/state/bars/<source>.wanted` in the last minute while one of its pages is open. The Bar refreshes at once when Looking starts, and not at all while the displays sleep. A Bar may refresh its cheap Label figure more often than this, but the Snapshot file follows this schedule.
+A Bar refreshes every 15 seconds while someone is Looking and every 60 seconds otherwise. Looking means the Bar's Popup is open, or the status page has touched `~/.local/state/bars/<source>.wanted` in the last minute while one of its pages is open. The Bar refreshes at once when Looking starts, and not at all while the displays sleep. The Label follows the same schedule as the Snapshot: the Bar does not refresh its Label more often, because each menu bar redraw costs about 35 to 40 milliseconds of CPU per display.
 
 ## Install through the shared script
 

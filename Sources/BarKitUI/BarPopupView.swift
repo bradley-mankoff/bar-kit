@@ -186,7 +186,10 @@ public struct BarPopupView<Footer: View>: View {
                 ForEach(groups.items) { item in
                     groupItemView(
                         item,
-                        path: GroupItemPath(sectionIndex: sectionIndex, itemIds: [item.id]),
+                        path: GroupItemPath(
+                            sectionKey: GroupItemPath.sectionKey(for: section, at: sectionIndex),
+                            itemIds: [item.id]
+                        ),
                         at: now
                     )
                 }
