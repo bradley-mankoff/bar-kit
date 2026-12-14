@@ -185,6 +185,13 @@ public struct SettingsField: Equatable, Sendable {
     public var text: String?
     /// The regular expression a `text` field's value must match.
     public var pattern: String?
+    /// A plain phrase saying what a `text` field's value must be, such as
+    /// "must be an https address", spoken in a refusal when the value fails
+    /// `pattern` instead of quoting the regular expression. A field with a
+    /// pattern but no patternText — or with an empty one — is refused as not
+    /// in the expected form. A trailing full stop on the phrase is not
+    /// repeated: the refusal is one sentence whatever the phrase ends with.
+    public var patternText: String?
     /// The fields each entry of an `entries` field is checked against.
     /// Every entry must carry every one of them.
     public var entryFields: [SettingsField]?
@@ -203,6 +210,7 @@ public struct SettingsField: Equatable, Sendable {
         unit: String? = nil,
         text: String? = nil,
         pattern: String? = nil,
+        patternText: String? = nil,
         entryFields: [SettingsField]? = nil
     ) {
         self.id = id
@@ -218,6 +226,7 @@ public struct SettingsField: Equatable, Sendable {
         self.unit = unit
         self.text = text
         self.pattern = pattern
+        self.patternText = patternText
         self.entryFields = entryFields
     }
 
@@ -302,7 +311,7 @@ public struct SettingsField: Equatable, Sendable {
                     .map { $0.firstMatch(in: string, range: NSRange(string.startIndex..., in: string)) != nil }
                     ?? false
                 guard matches else {
-                    throw SettingsValueProblem(problem: "must match the pattern \(pattern)")
+                    throw SettingsValueProblem(problem: patternRefusalWording)
                 }
             }
             return .text(string)
@@ -359,6 +368,23 @@ public struct SettingsField: Equatable, Sendable {
         }
     }
 
+    /// The plain words spoken when this field's pattern is missed, without
+    /// the sentence's opening or its final full stop. Never quotes the
+    /// regular expression: a refusal is one plain sentence a person can act
+    /// on, so it speaks the field's own `patternText` when it has one and a
+    /// plain fallback when it does not. A `patternText` that is empty, or
+    /// nothing but whitespace and full stops, is no wording at all, and a
+    /// trailing full stop is the sentence's own, not a second one.
+    private var patternRefusalWording: String {
+        var wording = (patternText ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while wording.hasSuffix(".") {
+            wording.removeLast()
+            wording = wording.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return wording.isEmpty ? "is not in the expected form" : wording
+    }
+
     /// A number as it is spoken in a refusal: whole numbers without a decimal
     /// tail, so "at least 60" rather than "at least 60.0".
     private func plain(_ number: Double) -> String {
@@ -370,7 +396,8 @@ public struct SettingsField: Equatable, Sendable {
 
 extension SettingsField: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, name, help, group, kind, value, choices, min, max, step, unit, text, pattern, entryFields
+        case id, name, help, group, kind, value, choices, min, max, step, unit, text,
+             pattern, patternText, entryFields
     }
 
     public init(from decoder: Decoder) throws {
@@ -394,6 +421,7 @@ extension SettingsField: Codable {
         unit = try container.decodeIfPresent(String.self, forKey: .unit)
         text = try container.decodeIfPresent(String.self, forKey: .text)
         pattern = try container.decodeIfPresent(String.self, forKey: .pattern)
+        patternText = try container.decodeIfPresent(String.self, forKey: .patternText)
         let decodedEntryFields = try container.decodeIfPresent([SettingsField].self, forKey: .entryFields)
         if let decodedEntryFields,
            let invalid = firstInvalidField(in: decodedEntryFields, allowEntriesKind: false) {
@@ -424,6 +452,7 @@ extension SettingsField: Codable {
         try container.encodeIfPresent(unit, forKey: .unit)
         try container.encodeIfPresent(text, forKey: .text)
         try container.encodeIfPresent(pattern, forKey: .pattern)
+        try container.encodeIfPresent(patternText, forKey: .patternText)
         try container.encodeIfPresent(entryFields, forKey: .entryFields)
     }
 
