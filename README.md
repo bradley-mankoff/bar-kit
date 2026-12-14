@@ -68,6 +68,12 @@ exec "$bar_kit/scripts/install-bar.sh" MemoryBar com.bradley-mankoff.memorybar "
 
 The app name has to be the Bar's executable product name, because the script installs the built product with that name. Each `--remove-old` names an older install by its login job label and its app; the script stops that job and deletes its plist and app only after the build has succeeded, so a Mac that cannot build keeps the app it has. Each `--command` names a built product, such as `<source>-snapshot`, to copy into `~/.local/bin`. Running the Bar's install.sh again when nothing changed changes nothing and does not restart the running app.
 
+## Bar Settings
+
+Bar Settings is the shared settings format, schema `bar-config/1`, that every Bar reads and safely changes its settings through. A Bar's `<source>-config get` prints a document of fields, and a `set` checks each new value against its field and refuses a bad one in one plain sentence naming its field; the status page draws its settings window from the get document and never writes a Bar's settings file itself.
+
+A `text` field may carry a `pattern` its value must match, and an optional `patternText`: a plain phrase saying what the value must be, such as `must be an https address`. `patternText` is part of the get document, so the settings window may show it as a hint before the person types. When a value fails the pattern, the refusal speaks the field's own wording — for example, `The setting "links" has an entry where "url" must be an https address.` when a link card's address fails its pattern — and a field with a pattern but no `patternText` is refused as `The setting "<field>" is not in the expected form.` No refusal sentence ever quotes the regular expression.
+
 ## Example snapshots
 
 The `Examples` folder holds one Snapshot file per Source — `usage-bar.json`, `archon-bar.json` and `memory-bar.json` — holding no real account data. A Bar's Manager can read the matching file to see the shape its own Snapshot needs, and both renderers test against these files. The folder also holds the files the settings and Ticking time wording contracts test against — `usage-bar-settings.json` and `usage-bar-settings-set-cases.json` for Bar Settings, and `ticking-time.json` for the one shared Ticking time wording — and `popup-demo.mp4`, the video of the Popup drawing the three Example snapshots, which `scripts/make-demo-video.sh` regenerates. The words the project uses — Bar, Source, Label, Popup, Section, Ticking time, Looking — are defined in `GLOSSARY.md`.

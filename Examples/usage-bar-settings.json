@@ -69,6 +69,7 @@
           "name": "Address",
           "kind": "text",
           "pattern": "^https://[^\\s]+$",
+          "patternText": "must be an https address",
           "value": ""
         }
       ],
@@ -76,6 +77,15 @@
         { "title": "OpenRouter", "url": "https://openrouter.ai/activity" },
         { "title": "Claude", "url": "https://claude.ai" }
       ]
+    },
+    {
+      "id": "homepage",
+      "name": "Home page",
+      "help": "An example top-level text field with a pattern and no patternText: a value that fails the pattern is refused in the plain fallback words.",
+      "group": "Examples",
+      "kind": "text",
+      "pattern": "^https://[^\\s]+$",
+      "value": "https://example.com"
     },
     {
       "id": "chain",
