@@ -372,13 +372,13 @@ public struct SettingsField: Equatable, Sendable {
     /// the sentence's opening or its final full stop. Never quotes the
     /// regular expression: a refusal is one plain sentence a person can act
     /// on, so it speaks the field's own `patternText` when it has one and a
-    /// plain fallback when it does not. A `patternText` that is empty, or
-    /// nothing but whitespace and full stops, is no wording at all, and a
-    /// trailing full stop is the sentence's own, not a second one.
+    /// plain fallback when it does not. A `patternText` that is absent,
+    /// empty, or nothing but whitespace is no wording at all, and at most
+    /// one trailing full stop is stripped, because the sentence adds its own.
     private var patternRefusalWording: String {
         var wording = (patternText ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        while wording.hasSuffix(".") {
+        if wording.hasSuffix(".") {
             wording.removeLast()
             wording = wording.trimmingCharacters(in: .whitespacesAndNewlines)
         }

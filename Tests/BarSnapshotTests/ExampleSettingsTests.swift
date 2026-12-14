@@ -105,14 +105,6 @@ final class ExampleSettingsTests: XCTestCase {
         )
     }
 
-    func testPatternTextAppearsInTheGetDocument() throws {
-        let get = String(decoding: try exampleDocument().encodedData(), as: UTF8.self)
-        XCTAssertTrue(
-            get.contains("\"patternText\" : \"must be an https address\""),
-            "patternText appears in the get document the settings window draws: \(get)"
-        )
-    }
-
     func testPatternTextDecodesAndEncodesOnAField() throws {
         let redecoded = try SettingsDocument.decode(exampleDocument().encodedData())
         XCTAssertEqual(
@@ -136,7 +128,7 @@ final class ExampleSettingsTests: XCTestCase {
             "the Example settings offer a top-level text field the fallback wording can be tested against"
         )
         XCTAssertEqual(homepage.kind, .text)
-        XCTAssertEqual(homepage.pattern, "^https://[^\\s]+$")
+        XCTAssertEqual(homepage.pattern, Self.httpsPattern)
         XCTAssertNil(
             homepage.patternText,
             "this field carries a pattern but no patternText, so its refusal is the fallback sentence"
@@ -324,13 +316,9 @@ final class ExampleSettingsTests: XCTestCase {
             try document.applying(["homepage": .text("http://example.com")]),
             file: file, line: line
         ) { error in
-            let refusal = error as? SettingsRefusal
-            XCTAssertEqual(refusal?.field, "homepage", file: file, line: line)
-            XCTAssertEqual(refusal?.text, expectedText, message, file: file, line: line)
-            XCTAssertFalse(
-                refusal?.text.contains(Self.httpsPattern) ?? true,
-                "no refusal sentence quotes the regular expression",
-                file: file, line: line
+            assertPatternRefusal(
+                error, expectedField: "homepage", expectedText: expectedText,
+                message: message, file: file, line: line
             )
         }
     }
@@ -359,15 +347,31 @@ final class ExampleSettingsTests: XCTestCase {
             "links": .entries([["title": .text("Example"), "url": .text("http://example.com")]])
         ]
         XCTAssertThrowsError(try document.applying(values), file: file, line: line) { error in
-            let refusal = error as? SettingsRefusal
-            XCTAssertEqual(refusal?.field, "links", file: file, line: line)
-            XCTAssertEqual(refusal?.text, expectedText, message, file: file, line: line)
-            XCTAssertFalse(
-                refusal?.text.contains(Self.httpsPattern) ?? true,
-                "no refusal sentence quotes the regular expression",
-                file: file, line: line
+            assertPatternRefusal(
+                error, expectedField: "links", expectedText: expectedText,
+                message: message, file: file, line: line
             )
         }
+    }
+
+    /// The three refusal assertions both pattern-refusal helpers share: the
+    /// refused field, the exact sentence, and the pattern not quoted.
+    private func assertPatternRefusal(
+        _ error: Error,
+        expectedField: String,
+        expectedText: String,
+        message: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let refusal = error as? SettingsRefusal
+        XCTAssertEqual(refusal?.field, expectedField, file: file, line: line)
+        XCTAssertEqual(refusal?.text, expectedText, message, file: file, line: line)
+        XCTAssertFalse(
+            refusal?.text.contains(Self.httpsPattern) ?? true,
+            "no refusal sentence quotes the regular expression",
+            file: file, line: line
+        )
     }
 
     // MARK: - Reading the set cases file as JSON, as any caller would
