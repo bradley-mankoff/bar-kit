@@ -500,7 +500,9 @@ final class BarKitUITests: XCTestCase {
         XCTAssertEqual(handler.finishedCount, 0, "activate returned while the handler was still working: it had been called and had not finished, so the Popup was not frozen waiting for it")
         XCTAssertNil(model.actionErrorMessage, "no sentence shows while the handler is still working")
 
-        await awaitPublishedActionError(on: model, afterReleasing: handler)
+        handler.release()
+        await waitUntil("the handler to finish") { handler.finishedCount == 1 }
+        await giveModelTurn()
     }
 
     func testAHandlerThatFinishesLaterWithASentencePublishesItAsTheActionErrorMessage() async {
@@ -590,7 +592,9 @@ final class BarKitUITests: XCTestCase {
         model.activate(sendBack, on: item, at: firstRunPath)
         model.setReplyText("Second line.")
 
-        await awaitPublishedActionError(on: model, afterReleasing: handler)
+        handler.release()
+        await waitUntil("the handler to finish") { handler.finishedCount == 1 }
+        await giveModelTurn()
 
         XCTAssertEqual(model.pendingReply, expectedReply, "the first send's success does not close the reply opened since, even on the same item and Action")
         XCTAssertEqual(model.replyText, "Second line.", "and the line typed into the reopened reply is still there")
@@ -615,11 +619,12 @@ final class BarKitUITests: XCTestCase {
         await waitUntil("the handler to be called") { !handler.requests.isEmpty }
         XCTAssertNil(model.actionErrorMessage, "no sentence shows while the handler is still working")
 
-        // A nil result publishes no new value, so the test waits for a
-        // publication that lands after the handler finished (see
-        // `awaitPublishedActionError(on:afterReleasing:)`) and then
-        // reads the sentence back.
-        await awaitPublishedActionError(on: model, afterReleasing: handler)
+        // A nil result clears nothing and publishes no new value, so
+        // the test waits for the handler to finish and for the model's
+        // turn, then reads the sentence back.
+        handler.release()
+        await waitUntil("the handler to finish") { handler.finishedCount == 1 }
+        await giveModelTurn()
 
         XCTAssertNil(model.actionErrorMessage, "a handler that finishes later with nil leaves no sentence")
     }
@@ -701,11 +706,13 @@ final class BarKitUITests: XCTestCase {
         model.activate(approve, on: GroupItem(id: "run-1", title: "Run"), at: firstRunPath)
         model.activate(approve, on: GroupItem(id: "run-2", title: "Run"), at: GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"]))
 
-        // The later Action finishes first, with success. Its nil publishes
-        // no visible change (no sentence was on screen), so the test waits
-        // for that publication — one landing after its handler finished —
-        // before releasing the earlier Action, rather than racing it.
-        await awaitPublishedActionError(on: model, afterReleasing: laterHandler)
+        // The later Action finishes first, with success. Its nil clears
+        // nothing and publishes no visible change, so the test waits for
+        // its handler to finish and for the model's turn before releasing
+        // the earlier Action, rather than racing it.
+        laterHandler.release()
+        await waitUntil("the later handler to finish") { laterHandler.finishedCount == 1 }
+        await giveModelTurn()
 
         XCTAssertNil(model.actionErrorMessage, "the later Action succeeded, so no sentence is on screen")
 
@@ -733,7 +740,7 @@ final class BarKitUITests: XCTestCase {
         XCTAssertEqual(laterHandler.finishedCount, 0, "the later Action had not finished")
     }
 
-    func testALaterActionThatSucceedsClearsAnEarlierActionsLateFailureSentence() async {
+    func testALaterActionThatSucceedsDoesNotClearAnEarlierActionsLateFailureSentence() async {
         let earlierSentence = "The first Run could not be approved."
         let earlierHandler = GatedActionHandler(result: earlierSentence)
         let laterHandler = GatedActionHandler(result: nil)
@@ -747,12 +754,14 @@ final class BarKitUITests: XCTestCase {
         earlierHandler.release()
         await waitUntil("the earlier Action's late failure sentence to be published") { model.actionErrorMessage == earlierSentence }
 
-        // The later Action then succeeds. Its nil clears the earlier
-        // Action's sentence: the sentence on screen belongs to an earlier
-        // Action, so the later Action's result supersedes it.
+        // The later Action then succeeds. Its nil clears nothing: the
+        // sentence on screen belongs to the earlier Action, whose press
+        // came first, and B finishing is not a press that supersedes it.
+        // The person still learns the earlier Action failed.
         laterHandler.release()
-        await waitUntil("the later Action's success to clear the earlier sentence") { model.actionErrorMessage == nil }
-        XCTAssertNil(model.actionErrorMessage, "the later Action's success clears the earlier Action's sentence it superseded")
+        await waitUntil("the later handler to finish") { laterHandler.finishedCount == 1 }
+        await giveModelTurn()
+        XCTAssertEqual(model.actionErrorMessage, earlierSentence, "the earlier Action's late failure sentence stays after the later Action succeeds, because a success clears no sentence")
     }
 
     func testWhileAHandlerRunsTheModelMarksThePressedActionAsRunningAndClearsTheMarkWhenItSucceeds() async {
@@ -767,7 +776,9 @@ final class BarKitUITests: XCTestCase {
         XCTAssertTrue(model.isActionRunning(approve.id, at: firstRunPath), "while the handler runs, the model marks that Action on that item's path as running")
         XCTAssertFalse(model.isActionRunning("send-back", at: firstRunPath), "an Action that was not pressed is not marked running")
 
-        await awaitPublishedActionError(on: model, afterReleasing: handler)
+        handler.release()
+        await waitUntil("the handler to finish") { handler.finishedCount == 1 }
+        await giveModelTurn()
 
         XCTAssertFalse(model.isActionRunning(approve.id, at: firstRunPath), "the running mark clears when the handler finishes with success")
     }
@@ -1210,33 +1221,11 @@ final class BarKitUITests: XCTestCase {
         XCTFail("timed out after five seconds waiting for \(waitingFor)")
     }
 
-    /// Releases `handler` and waits until the model publishes the Action
-    /// result that lands after the handler finished, up to five seconds.
-    /// A nil result shows no visible change for `waitUntil` to read, so
-    /// the tests that need one instead watch the model's published
-    /// sentence: the first publication after subscribing is dropped
-    /// (it is the value already showing), and one published while the
-    /// handler was still working, such as a press clearing an old
-    /// sentence, does not count because the handler has not finished
-    /// when it lands.
-    private func awaitPublishedActionError(on model: BarSnapshotModel, afterReleasing handler: GatedActionHandler) async {
-        let publishedAfterFinish = expectation(description: "an Action result is published after its handler finishes")
-        let subscription = model.$actionErrorMessage
-            .dropFirst()
-            .sink { _ in
-                if handler.finishedCount == 1 { publishedAfterFinish.fulfill() }
-            }
-        handler.release()
-        _ = await fulfillment(of: [publishedAfterFinish], timeout: 5)
-        subscription.cancel()
-    }
-
     /// Gives the model — and any task it started — its turn, so what
     /// that turn does has landed before the test reads the model back:
-    /// a late result it publishes or drops (a dropped result publishes
-    /// nothing for `waitUntil` or
-    /// `awaitPublishedActionError(on:afterReleasing:)` to wait for), or
-    /// a handler call a press that should have started nothing wrongly
+    /// a late result it publishes or drops, a nil result clearing
+    /// nothing and publishing nothing for `waitUntil` to read, or a
+    /// handler call a press that should have started nothing wrongly
     /// started, recording itself. The wait here is a bounded hundred
     /// milliseconds rather than a reading of the model, spelled once
     /// for every test that needs that turn.

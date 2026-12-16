@@ -224,12 +224,13 @@ public final class BarSnapshotModel: ObservableObject {
 
     /// Sequence number of the Action whose failure sentence is on screen
     /// now, or nil when no sentence is showing. `finishAction` publishes
-    /// a finished result unless this number is later than the finishing
-    /// Action's own, which is what stops a late result replacing or
-    /// clearing a later Action's sentence while still letting a late
-    /// failure show when no later sentence is on screen. Cleared when
-    /// the sentence is dismissed, superseded by the next press, or
-    /// cleared by a success.
+    /// a finished failure unless this number is later than the finishing
+    /// Action's own, which is what stops a late failure replacing a later
+    /// Action's sentence while still letting a late failure show when no
+    /// later sentence is on screen. Cleared when the sentence is
+    /// dismissed or superseded by the next press; a success clears no
+    /// sentence, because a press already cleared the old one when it
+    /// started and finishing is not a press.
     private var displayedSentenceSequence: Int?
 
     /// Creates the model, optionally with the Snapshot from the Bar's first
@@ -496,15 +497,17 @@ public final class BarSnapshotModel: ObservableObject {
     /// model runs there, and the task in
     /// `perform(_:at:submittedReply:)` inherits it), so
     /// the Popup draws the sentence, or the closed reply field, in the
-    /// same pass that publishes it. The result is published unless the
+    /// same pass that publishes it. A failure is published unless the
     /// sentence on screen belongs to an Action started later than this
-    /// one (`displayedSentenceSequence`): its sentence would replace the
-    /// later Action's, and its nil would clear it, and neither is this
-    /// Action's to do. When no later sentence is on screen the result
-    /// publishes whatever the order Actions started in — a late failure
-    /// shows although a later Action has already succeeded or is still
-    /// running, and a late nil clears only a sentence from this Action
-    /// or an earlier one. A reply's sentence is otherwise published even
+    /// one (`displayedSentenceSequence`), because replacing that later
+    /// sentence is not this Action's to do. When no later sentence is on
+    /// screen a late failure shows whatever the order Actions started
+    /// in, although a later Action has already succeeded or is still
+    /// running. A nil result clears nothing: a press already clears the
+    /// sentence on screen when it starts, so the only sentence a nil
+    /// could erase is one an earlier Action published after this press,
+    /// and that sentence stays until it is dismissed or the next press
+    /// supersedes it. A reply's sentence is otherwise published even
     /// if the reply field is no longer open — cancelled, replaced by
     /// another reply, or pruned by a fresh Snapshot while the handler
     /// ran — because the sentence is about what the person did; and a
@@ -526,13 +529,9 @@ public final class BarSnapshotModel: ObservableObject {
         // Sequences start at 1, so a missing owner reads as 0 — earlier
         // than any Action — and never blocks a publication.
         let displayedSentenceIsFromLaterAction = (displayedSentenceSequence ?? 0) > sequence
-        if !displayedSentenceIsFromLaterAction {
-            if result == nil {
-                clearDisplayedSentence()
-            } else {
-                actionErrorMessage = result
-                displayedSentenceSequence = sequence
-            }
+        if !displayedSentenceIsFromLaterAction, let result {
+            actionErrorMessage = result
+            displayedSentenceSequence = sequence
         }
         if result == nil, let submittedReply, pendingReply == submittedReply,
            replySubmissionAwaitingResultSequence == sequence {
