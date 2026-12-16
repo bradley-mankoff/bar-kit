@@ -157,8 +157,11 @@ public final class BarSnapshotModel: ObservableObject {
 
     /// The one plain sentence a failed Action returned last, shown in the
     /// Popup until the next Action is pressed or it is dismissed — a fresh
-    /// Snapshot does not clear it (see `setSnapshot(_:)`). Nil when the last
-    /// Action succeeded (or none was pressed yet).
+    /// Snapshot does not clear it (see `setSnapshot(_:)`), and a success
+    /// clears no sentence, so an earlier Action's late failure stays on
+    /// screen after a later success until it is dismissed or the next
+    /// press supersedes it. Nil when no failure sentence is on screen,
+    /// including before any Action is pressed.
     @Published public private(set) var actionErrorMessage: String?
 
     /// The reply being typed, if the person pressed a reply Action and has
@@ -380,11 +383,10 @@ public final class BarSnapshotModel: ObservableObject {
                 showImmediateActionError(Self.missingHandlerMessage)
                 return
             }
+            clearPendingReply()
             pendingReply = BarPendingReply(
                 itemId: item.id, path: path, actionId: action.id, prompt: action.prompt
             )
-            replyText = ""
-            replySubmissionAwaitingResultSequence = nil
         case .link:
             guard let url = action.url else {
                 showImmediateActionError("This link has no address to open.")

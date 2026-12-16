@@ -502,7 +502,7 @@ final class BarKitUITests: XCTestCase {
 
         handler.release()
         await waitUntil("the handler to finish") { handler.finishedCount == 1 }
-        await giveModelTurn()
+        await waitUntil("the running mark to clear") { !model.isActionRunning(approve.id, at: firstRunPath) }
     }
 
     func testAHandlerThatFinishesLaterWithASentencePublishesItAsTheActionErrorMessage() async {
@@ -594,7 +594,7 @@ final class BarKitUITests: XCTestCase {
 
         handler.release()
         await waitUntil("the handler to finish") { handler.finishedCount == 1 }
-        await giveModelTurn()
+        await waitUntil("the running mark to clear") { !model.isActionRunning(sendBack.id, at: firstRunPath) }
 
         XCTAssertEqual(model.pendingReply, expectedReply, "the first send's success does not close the reply opened since, even on the same item and Action")
         XCTAssertEqual(model.replyText, "Second line.", "and the line typed into the reopened reply is still there")
@@ -620,11 +620,12 @@ final class BarKitUITests: XCTestCase {
         XCTAssertNil(model.actionErrorMessage, "no sentence shows while the handler is still working")
 
         // A nil result clears nothing and publishes no new value, so
-        // the test waits for the handler to finish and for the model's
-        // turn, then reads the sentence back.
+        // the test waits for the handler to finish and for its running
+        // mark to clear, which happens only in the model's finish pass,
+        // then reads the sentence back.
         handler.release()
         await waitUntil("the handler to finish") { handler.finishedCount == 1 }
-        await giveModelTurn()
+        await waitUntil("the running mark to clear") { !model.isActionRunning(approve.id, at: firstRunPath) }
 
         XCTAssertNil(model.actionErrorMessage, "a handler that finishes later with nil leaves no sentence")
     }
@@ -670,7 +671,7 @@ final class BarKitUITests: XCTestCase {
 
         earlierHandler.release()
         await waitUntil("the earlier handler to finish") { earlierHandler.finishedCount == 1 }
-        await giveModelTurn()
+        await waitUntil("the earlier Action's running mark to clear") { !model.isActionRunning(approve.id, at: firstRunPath) }
 
         XCTAssertEqual(model.actionErrorMessage, sentence, "the earlier Action's late success does not clear the sentence the later Action published")
     }
@@ -691,7 +692,7 @@ final class BarKitUITests: XCTestCase {
 
         earlierHandler.release()
         await waitUntil("the earlier handler to finish") { earlierHandler.finishedCount == 1 }
-        await giveModelTurn()
+        await waitUntil("the earlier Action's running mark to clear") { !model.isActionRunning(approve.id, at: firstRunPath) }
 
         XCTAssertEqual(model.actionErrorMessage, sentence, "the earlier Action's late failure does not replace the sentence the later Action published")
     }
@@ -708,11 +709,11 @@ final class BarKitUITests: XCTestCase {
 
         // The later Action finishes first, with success. Its nil clears
         // nothing and publishes no visible change, so the test waits for
-        // its handler to finish and for the model's turn before releasing
-        // the earlier Action, rather than racing it.
+        // its handler to finish and for its running mark to clear before
+        // releasing the earlier Action, rather than racing it.
         laterHandler.release()
         await waitUntil("the later handler to finish") { laterHandler.finishedCount == 1 }
-        await giveModelTurn()
+        await waitUntil("the later Action's running mark to clear") { !model.isActionRunning(approve.id, at: GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"])) }
 
         XCTAssertNil(model.actionErrorMessage, "the later Action succeeded, so no sentence is on screen")
 
@@ -760,7 +761,7 @@ final class BarKitUITests: XCTestCase {
         // The person still learns the earlier Action failed.
         laterHandler.release()
         await waitUntil("the later handler to finish") { laterHandler.finishedCount == 1 }
-        await giveModelTurn()
+        await waitUntil("the later Action's running mark to clear") { !model.isActionRunning(approve.id, at: GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"])) }
         XCTAssertEqual(model.actionErrorMessage, earlierSentence, "the earlier Action's late failure sentence stays after the later Action succeeds, because a success clears no sentence")
     }
 
@@ -778,7 +779,7 @@ final class BarKitUITests: XCTestCase {
 
         handler.release()
         await waitUntil("the handler to finish") { handler.finishedCount == 1 }
-        await giveModelTurn()
+        await waitUntil("the running mark to clear") { !model.isActionRunning(approve.id, at: firstRunPath) }
 
         XCTAssertFalse(model.isActionRunning(approve.id, at: firstRunPath), "the running mark clears when the handler finishes with success")
     }
@@ -1221,14 +1222,15 @@ final class BarKitUITests: XCTestCase {
         XCTFail("timed out after five seconds waiting for \(waitingFor)")
     }
 
-    /// Gives the model — and any task it started — its turn, so what
-    /// that turn does has landed before the test reads the model back:
-    /// a late result it publishes or drops, a nil result clearing
-    /// nothing and publishing nothing for `waitUntil` to read, or a
+    /// Gives the model — and any task it started — its turn, so a
     /// handler call a press that should have started nothing wrongly
-    /// started, recording itself. The wait here is a bounded hundred
-    /// milliseconds rather than a reading of the model, spelled once
-    /// for every test that needs that turn.
+    /// started has its bounded hundred milliseconds to record itself
+    /// before the test asserts that no second call happened. Kept only
+    /// for those negative second-press assertions, where no state in
+    /// the model signals the absence of a call: wherever a test asserts
+    /// model state after a handler finishes, it instead waits until
+    /// `isActionRunning` goes false, which happens only inside the
+    /// model's finish pass for that handler.
     private func giveModelTurn() async {
         try? await Task.sleep(nanoseconds: 100_000_000)
     }
