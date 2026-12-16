@@ -185,13 +185,16 @@ func groupItem(id: String, in snapshot: Snapshot) -> (item: GroupItem, path: Gro
 /// resulting Popup for `hold` seconds.
 struct DemoStep {
     var hold: TimeInterval
-    var apply: () -> Void
+    // The model runs on the main actor, so a step applies on it too:
+    // `play` is main-actor isolated and applies each step there.
+    var apply: @MainActor () -> Void
 }
 
 /// The played sequence, crossing only the model's public seam — the calls a
 /// Bar's Popup makes. One model is reused across scenes: handing in the next
 /// Bar's Snapshot drops the previous Bar's search text, open items and
 /// pending reply, exactly as a real refresh does.
+@MainActor
 func makeDemoSteps(model: BarSnapshotModel) -> [DemoStep] {
     // The demo's copy of each Example (see `demoSnapshot`): no failure
     // notice on screen, and Ticking times as they read a few minutes
@@ -256,6 +259,7 @@ func demoPopup(model: BarSnapshotModel) -> some View {
 /// The model the demo drives. Its handler does what a Bar's would — it
 /// receives the request — and reports success; the printed line goes to the
 /// terminal, never on screen. A link Action opens its address for real.
+@MainActor
 func makeDemoModel() -> BarSnapshotModel {
     BarSnapshotModel(actionHandler: { request in
         print("Bar action: item \(request.itemId), action \(request.actionId), text \(request.text ?? "-")")
