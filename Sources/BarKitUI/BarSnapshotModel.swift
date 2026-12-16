@@ -18,9 +18,17 @@ public struct BarActionRequest: Equatable, Sendable {
 }
 
 /// The one handler a Bar passes to the model to perform its Actions. It
-/// returns nil when the Action succeeded, or the one plain sentence the
-/// Popup shows when it failed.
-public typealias BarActionHandler = (BarActionRequest) -> String?
+/// is asynchronous: pressing a button or sending a reply starts it in a
+/// task and returns at once, so a slow handler never freezes the Popup or
+/// the Label while it works. The Bar chooses where its work runs inside
+/// the handler — a handler that calls a slow command runs that work off
+/// the main thread — and bar-kit adds no timeout, because only the Bar
+/// knows how long its own command may take. It returns nil when the Action
+/// succeeded, or the one plain sentence the Popup shows when it failed;
+/// the model publishes that result as `actionErrorMessage` on the main
+/// actor when the handler finishes, unless a sentence from a later
+/// Action is already on screen (see `BarSnapshotModel`).
+public typealias BarActionHandler = @Sendable (BarActionRequest) async -> String?
 
 /// Where one group item sits in a Snapshot: its `groups` Section, then
 /// the item ids from the Section's top item down to the item itself.
@@ -101,11 +109,21 @@ public struct BarPendingReply: Equatable, Sendable {
 /// back through `visibleRows(in:)`), which group items are open
 /// (`toggleExpanded(at:)`), and the Actions on group items
 /// (`activate(_:on:at:)`, `submitReply()`, `cancelReply()`), which reach the
-/// one `BarActionHandler` the Bar passed in. A failed Action publishes its
-/// one plain sentence as `actionErrorMessage`, kept until it is dismissed
-/// or the next Action supersedes it. Handing in a fresh Snapshot keeps the
-/// search text, the open items, a reply being typed and a failure sentence
-/// for as long as their list or item is still in the Snapshot — a refresh
+/// one `BarActionHandler` the Bar passed in. The model runs on the main
+/// actor, so a Bar crosses into it from the main thread, as SwiftUI does.
+/// Pressing a button or sending a reply starts the handler in a task
+/// and returns at once; when the handler finishes, its result is
+/// published here on the main actor — a failure as its one plain
+/// sentence in `actionErrorMessage`, kept until it is dismissed or the
+/// next Action supersedes it. A finished result is published unless the
+/// sentence on screen belongs to an Action started later than this one:
+/// so a slow Action finishing late can neither clear that later sentence
+/// with its nil nor replace it with its own sentence, while its failure
+/// still shows when no later sentence is on screen — the later Action
+/// succeeded, or is still running. Handing in a fresh
+/// Snapshot keeps the search text, the open items, a reply being typed
+/// and a failure sentence for as long as their list or item is still in
+/// the Snapshot — a refresh
 /// every 15 seconds while the Popup is open must not wipe what the person
 /// is doing or has just been told — and drops the search text, open items
 /// and pending reply when their list or item has gone.
@@ -118,6 +136,7 @@ public struct BarPendingReply: Equatable, Sendable {
 /// display (memory-bar, measured 2026-12-13). A caller that needs to know
 /// when the Label itself changed subscribes to `labelModel`, not to this
 /// model.
+@MainActor
 public final class BarSnapshotModel: ObservableObject {
     /// The current Snapshot, or nil before the Bar's first refresh.
     @Published public private(set) var snapshot: Snapshot?
@@ -159,6 +178,37 @@ public final class BarSnapshotModel: ObservableObject {
 
     private let actionHandler: BarActionHandler?
     private let openURL: (URL) -> Void
+
+    /// Sequence number minted for each Action press that can show a
+    /// sentence — a button press or a sent reply through
+    /// `perform(_:submittedReply:)`, and a press the Popup cannot
+    /// perform at all (see `showImmediateActionError(_:)`). Opening a
+    /// reply field starts no handler and mints none, so an in-flight
+    /// Action's result still publishes while a reply is being typed.
+    /// Because the model's main-actor isolation serialises every start
+    /// and finish, comparing sequence numbers needs no locking.
+    private var lastStartedActionSequence = 0
+
+    /// Sequence number of the sent reply whose success may still close
+    /// the reply field, or nil when no sent reply is awaiting its
+    /// result: a handler runs for seconds, and while it runs the person
+    /// may cancel the reply and open another — even on the same item
+    /// and Action, which the pending reply's own values cannot tell
+    /// apart — so a late success must recognise the exact send it
+    /// belongs to, whose press minted this number. Opening, cancelling
+    /// or losing a reply to a fresh Snapshot clears it, and no late
+    /// success then closes anything.
+    private var replySubmissionAwaitingResultSequence: Int?
+
+    /// Sequence number of the Action whose failure sentence is on screen
+    /// now, or nil when no sentence is showing. `finishAction` publishes
+    /// a finished result unless this number is later than the finishing
+    /// Action's own, which is what stops a late result replacing or
+    /// clearing a later Action's sentence while still letting a late
+    /// failure show when no later sentence is on screen. Cleared when
+    /// the sentence is dismissed, superseded by the next press, or
+    /// cleared by a success.
+    private var displayedSentenceSequence: Int?
 
     /// Creates the model, optionally with the Snapshot from the Bar's first
     /// reading, taken before its MenuBarExtra is shown. Until a first
@@ -281,11 +331,12 @@ public final class BarSnapshotModel: ObservableObject {
     }
 
     /// Presses one Action on the group item at `path`, as the Popup's
-    /// button does: a button calls the Bar's handler at once, a reply asks
-    /// for one line of text first (see `pendingReply`, `setReplyText(_:)`
-    /// and `submitReply()`), and a link opens its address without reaching
-    /// the handler. The handler's failure sentence, if it returns one,
-    /// becomes `actionErrorMessage`. An Action the Popup was not offered
+    /// button does: a button starts the Bar's handler in a task and
+    /// returns at once, a reply asks for one line of text first (see
+    /// `pendingReply`, `setReplyText(_:)` and `submitReply()`), and a link
+    /// opens its address without reaching the handler. When the handler
+    /// finishes, its failure sentence, if it returns one, becomes
+    /// `actionErrorMessage`. An Action the Popup was not offered
     /// (`availableActions(on:)`) publishes why instead of doing nothing.
     public func activate(_ action: SnapshotAction, on item: GroupItem, at path: GroupItemPath) {
         switch action.kind {
@@ -293,16 +344,17 @@ public final class BarSnapshotModel: ObservableObject {
             perform(BarActionRequest(itemId: item.id, actionId: action.id))
         case .reply:
             guard actionHandler != nil else {
-                actionErrorMessage = Self.missingHandlerMessage
+                showImmediateActionError(Self.missingHandlerMessage)
                 return
             }
             pendingReply = BarPendingReply(
                 itemId: item.id, path: path, actionId: action.id, prompt: action.prompt
             )
             replyText = ""
+            replySubmissionAwaitingResultSequence = nil
         case .link:
             guard let url = action.url else {
-                actionErrorMessage = "This link has no address to open."
+                showImmediateActionError("This link has no address to open.")
                 return
             }
             openURL(url)
@@ -314,8 +366,10 @@ public final class BarSnapshotModel: ObservableObject {
         replyText = text
     }
 
-    /// Sends the pending reply: calls the Bar's handler with the item id,
-    /// the action id and the typed line. On success the reply field closes;
+    /// Sends the pending reply: starts the Bar's handler in a task with
+    /// the item id, the action id and the typed line, and returns at once.
+    /// The reply field stays open with its typed line while the handler
+    /// runs. When the handler finishes, on success the reply field closes;
     /// on failure its sentence shows and the typed line stays, so the person
     /// can send it again.
     public func submitReply() {
@@ -324,31 +378,113 @@ public final class BarSnapshotModel: ObservableObject {
             itemId: pendingReply.itemId, actionId: pendingReply.actionId,
             text: replyText
         )
-        perform(request)
-        if actionErrorMessage == nil {
-            self.pendingReply = nil
-            replyText = ""
-        }
+        perform(request, submittedReply: pendingReply)
     }
 
     /// Closes the pending reply without calling the handler.
     public func cancelReply() {
-        pendingReply = nil
-        replyText = ""
+        clearPendingReply()
     }
 
     /// Dismisses the sentence a failed Action showed.
     public func dismissActionError() {
-        actionErrorMessage = nil
+        clearDisplayedSentence()
     }
 
-    private func perform(_ request: BarActionRequest) {
+    /// Closes the pending reply and forgets the typed line and the send
+    /// awaiting its result, so no late success closes anything after
+    /// this: one place sets the three together, so cancelling, losing
+    /// the reply to a fresh Snapshot and a successful send cannot drift
+    /// apart on what closing a reply leaves behind.
+    private func clearPendingReply() {
+        pendingReply = nil
+        replyText = ""
+        replySubmissionAwaitingResultSequence = nil
+    }
+
+    /// Clears the failure sentence on screen and the sequence of the
+    /// Action that owns it: the two are only ever set and cleared
+    /// together, so dismissing the sentence and superseding it with the
+    /// next press go through this one place.
+    private func clearDisplayedSentence() {
         actionErrorMessage = nil
+        displayedSentenceSequence = nil
+    }
+
+    /// Shows the sentence for a pressed Action that never reaches the
+    /// handler — a reply with no handler passed in, or a link with no
+    /// address. The press happens now, after every Action still running,
+    /// so it mints the newest sequence number and owns the sentence:
+    /// a late result from an earlier Action then neither replaces it
+    /// nor clears it.
+    private func showImmediateActionError(_ sentence: String) {
+        lastStartedActionSequence += 1
+        actionErrorMessage = sentence
+        displayedSentenceSequence = lastStartedActionSequence
+    }
+
+    private func perform(
+        _ request: BarActionRequest,
+        submittedReply: BarPendingReply? = nil
+    ) {
         guard let actionHandler else {
-            actionErrorMessage = Self.missingHandlerMessage
+            showImmediateActionError(Self.missingHandlerMessage)
             return
         }
-        actionErrorMessage = actionHandler(request)
+        lastStartedActionSequence += 1
+        let sequence = lastStartedActionSequence
+        clearDisplayedSentence()
+        if submittedReply != nil {
+            replySubmissionAwaitingResultSequence = sequence
+        }
+        // The model is main-actor isolated, so this task inherits the
+        // main actor and resumes there after the await: the handler
+        // itself is a non-isolated Sendable function, so its work runs
+        // wherever the Bar's handler runs it, off the main actor, and
+        // only the publishing comes back here.
+        Task {
+            let result = await actionHandler(request)
+            self.finishAction(
+                with: result, sequence: sequence, submittedReply: submittedReply
+            )
+        }
+    }
+
+    /// Publishes a finished handler's result, on the main actor (the
+    /// model runs there, and the task in
+    /// `perform(_:submittedReply:)` inherits it), so
+    /// the Popup draws the sentence, or the closed reply field, in the
+    /// same pass that publishes it. The result is published unless the
+    /// sentence on screen belongs to an Action started later than this
+    /// one (`displayedSentenceSequence`): its sentence would replace the
+    /// later Action's, and its nil would clear it, and neither is this
+    /// Action's to do. When no later sentence is on screen the result
+    /// publishes whatever the order Actions started in — a late failure
+    /// shows although a later Action has already succeeded or is still
+    /// running, and a late nil clears only a sentence from this Action
+    /// or an earlier one. A reply's sentence is otherwise published even
+    /// if the reply field is no longer open — cancelled, replaced by
+    /// another reply, or pruned by a fresh Snapshot while the handler
+    /// ran — because the sentence is about what the person did; and a
+    /// success still closes the reply that was submitted (never a
+    /// different reply opened since), superseded or not, because the
+    /// send did succeed and the typed line is no longer waiting on it.
+    private func finishAction(with result: String?, sequence: Int, submittedReply: BarPendingReply?) {
+        // Sequences start at 1, so a missing owner reads as 0 — earlier
+        // than any Action — and never blocks a publication.
+        let displayedSentenceIsFromLaterAction = (displayedSentenceSequence ?? 0) > sequence
+        if !displayedSentenceIsFromLaterAction {
+            if result == nil {
+                clearDisplayedSentence()
+            } else {
+                actionErrorMessage = result
+                displayedSentenceSequence = sequence
+            }
+        }
+        if result == nil, let submittedReply, pendingReply == submittedReply,
+           replySubmissionAwaitingResultSequence == sequence {
+            clearPendingReply()
+        }
     }
 
     // MARK: - Keeping interaction state pointed at the current Snapshot
@@ -364,8 +500,7 @@ public final class BarSnapshotModel: ObservableObject {
         searchTextByList = searchTextByList.filter { currentListKeys.contains($0.key) }
         expandedPaths.formIntersection(groupPaths)
         if let pendingReply, !groupPaths.contains(pendingReply.path) {
-            self.pendingReply = nil
-            replyText = ""
+            clearPendingReply()
         }
     }
 

@@ -222,8 +222,10 @@ func loadExample(_ source: String) -> Snapshot {
 /// One Bar inside the Host: its Source, the model its Label and Popup draw
 /// from, and the refresh schedule that reloads its Example — every 15
 /// seconds while its Popup is open, every 60 seconds otherwise, exactly as
-/// a real Bar's schedule runs.
-final class HostBar: @unchecked Sendable {
+/// a real Bar's schedule runs. It runs on the main actor with its model:
+/// the schedule's refresh closure awaits `reload()` back onto it.
+@MainActor
+final class HostBar {
     let source: String
     let model: BarSnapshotModel
     private let popupOpen = SharedFlag()
@@ -245,25 +247,27 @@ final class HostBar: @unchecked Sendable {
         popupOpenSubscription = model.$isPopupOpen.sink { [popupOpen] isOpen in
             popupOpen.set(isOpen)
         }
+        // The flag itself is thread-safe and handed to the schedule's
+        // reading; the main-actor static it is shared through is not
+        // reached from that reading's closure.
+        let displaysAsleep = Host.displaysAsleep
         let schedule = RefreshSchedule(
             source: source,
             popupOpen: { [popupOpen] in popupOpen.value },
-            displaysAsleep: { Host.displaysAsleep.value }
+            displaysAsleep: { displaysAsleep.value }
         )
         refreshTask = Task { [weak self] in
             try? await schedule.run { [weak self] in
-                self?.reload()
+                if let self { await self.reload() }
             }
         }
     }
 
     /// Reloads this Bar's Example into its model, as a Bar's refresh hands
-    /// its fresh Snapshot to its model.
+    /// its fresh Snapshot to its model. The Host bar and its model both
+    /// run on the main actor, so the Snapshot is handed in there.
     func reload() {
-        let snapshot = loadExample(source)
-        DispatchQueue.main.async { [model] in
-            model.setSnapshot(snapshot)
-        }
+        model.setSnapshot(loadExample(source))
     }
 
     /// The status bar window this Bar's menu bar item lives in, when
@@ -282,6 +286,7 @@ final class HostBar: @unchecked Sendable {
 /// Source, and the displays-asleep reading every Bar's schedule shares.
 /// Kept here, in the one place the App's scenes and the launch-argument
 /// Popup opening both reach, instead of being rebuilt per scene.
+@MainActor
 enum Host {
     static let arguments = HostArguments(arguments: Array(CommandLine.arguments.dropFirst()))
     static let displaysAsleep = SharedFlag()
@@ -305,6 +310,9 @@ enum Host {
             bar.start()
         }
         let center = NSWorkspace.shared.notificationCenter
+        // As in `HostBar.start`: the thread-safe flag goes to the
+        // observers, not the main-actor static it is shared through.
+        let displaysAsleep = displaysAsleep
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { _ in
                 displaysAsleep.set(true)
@@ -410,10 +418,16 @@ func hostFooter(for bar: HostBar) -> some View {
 final class HostDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        Host.start()
-        for (index, source) in Host.arguments.popupsToOpen.enumerated() {
+        // AppKit calls this delegate on the main thread, which is where
+        // the Host and its models run.
+        let popupsToOpen = MainActor.assumeIsolated { () -> [String] in
+            let sourcesToOpen = Host.arguments.popupsToOpen
+            Host.start()
+            return sourcesToOpen
+        }
+        for (index, source) in popupsToOpen.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + openDelay * TimeInterval(index + 1)) {
-                PopupOpener.open(source)
+                MainActor.assumeIsolated { PopupOpener.open(source) }
             }
         }
     }

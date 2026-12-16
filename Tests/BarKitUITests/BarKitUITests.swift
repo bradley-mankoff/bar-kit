@@ -17,7 +17,9 @@ import TestSupport
 /// an image rendered from the Popup — never through a view's internals. The
 /// one exception is the FlowLayout test: it lays out fixed-size boxes through
 /// the internal Layout directly, because the Popup's fixed width gives no
-/// public reading of the width its sizeThatFits reports.
+/// public reading of the width its sizeThatFits reports. The Snapshot model
+/// runs on the main actor, so these tests cross its seam from there too.
+@MainActor
 final class BarKitUITests: XCTestCase {
     private var cancellables: Set<AnyCancellable> = []
 
@@ -251,39 +253,38 @@ final class BarKitUITests: XCTestCase {
 
     // MARK: - The Action handler seam
 
-    func testPressingAButtonActionCallsTheBarsHandlerWithTheItemAndActionIds() {
-        var requests: [BarActionRequest] = []
-        let model = BarSnapshotModel(actionHandler: { request in
-            requests.append(request)
-            return nil
-        })
+    func testPressingAButtonActionCallsTheBarsHandlerWithTheItemAndActionIds() async {
+        let handler = GatedActionHandler(result: nil)
+        handler.release()
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
         let item = GroupItem(id: "run-1", title: "factory \u{00B7} fac-1")
         let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
 
         model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to finish") { handler.finishedCount == 1 }
 
-        XCTAssertEqual(requests, [BarActionRequest(itemId: "run-1", actionId: "approve")], "a button calls the one handler the Bar passed in, with the item id and the action id and no text")
+        XCTAssertEqual(handler.requests, [BarActionRequest(itemId: "run-1", actionId: "approve")], "a button calls the one handler the Bar passed in, with the item id and the action id and no text")
         XCTAssertNil(model.actionErrorMessage, "a handler that reports no failure leaves no sentence to show")
     }
 
-    func testAReplyActionFirstAsksForOneLineAndThenPassesItToTheHandler() {
-        var requests: [BarActionRequest] = []
-        let model = BarSnapshotModel(actionHandler: { request in
-            requests.append(request)
-            return nil
-        })
+    func testAReplyActionFirstAsksForOneLineAndThenPassesItToTheHandler() async {
+        let handler = GatedActionHandler(result: nil)
+        handler.release()
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
         let item = GroupItem(id: "run-1", title: "factory \u{00B7} fac-1")
         let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply, prompt: "What should change?")
 
         model.activate(sendBack, on: item, at: firstRunPath)
 
         XCTAssertEqual(model.pendingReply, BarPendingReply(itemId: "run-1", path: firstRunPath, actionId: "send-back", prompt: "What should change?"), "a reply first asks for one line, on its item at its path, with the Snapshot's prompt")
-        XCTAssertEqual(requests, [], "the handler is not called until the person sends the line")
+        XCTAssertEqual(handler.requests, [], "the handler is not called until the person sends the line")
 
         model.setReplyText("Please add a screenshot.")
         model.submitReply()
+        await waitUntil("the handler to finish") { handler.finishedCount == 1 }
+        await waitUntil("the reply field to close") { model.pendingReply == nil }
 
-        XCTAssertEqual(requests, [BarActionRequest(itemId: "run-1", actionId: "send-back", text: "Please add a screenshot.")], "sending passes the typed line to the handler with the item id and action id")
+        XCTAssertEqual(handler.requests, [BarActionRequest(itemId: "run-1", actionId: "send-back", text: "Please add a screenshot.")], "sending passes the typed line to the handler with the item id and action id")
         XCTAssertNil(model.pendingReply, "sending closes the reply field")
     }
 
@@ -320,7 +321,7 @@ final class BarKitUITests: XCTestCase {
         XCTAssertEqual(requests, [], "a link is opened, not handed to the Bar's handler")
     }
 
-    func testAFailedActionShowsTheOnePlainSentenceTheHandlerReturns() {
+    func testAFailedActionShowsTheOnePlainSentenceTheHandlerReturns() async {
         let model = BarSnapshotModel(actionHandler: { _ in
             "That Run has already landed, so it cannot be approved."
         })
@@ -328,11 +329,12 @@ final class BarKitUITests: XCTestCase {
         let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
 
         model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler's sentence to be published") { model.actionErrorMessage == "That Run has already landed, so it cannot be approved." }
 
         XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be approved.", "the Popup shows the handler's one plain sentence")
     }
 
-    func testARefreshDoesNotClearAFailedActionsSentence() {
+    func testARefreshDoesNotClearAFailedActionsSentence() async {
         let snapshot = makeSnapshot(title: "Archon", label: SnapshotLabel(text: "1"))
         let model = BarSnapshotModel(
             snapshot: snapshot,
@@ -341,6 +343,7 @@ final class BarKitUITests: XCTestCase {
         let item = GroupItem(id: "run-1", title: "Run")
         let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
         model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler's sentence to be published") { model.actionErrorMessage == "That Run has already landed, so it cannot be approved." }
         XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be approved.")
 
         // The Popup refreshes every 15 seconds while it is open; the next
@@ -350,15 +353,18 @@ final class BarKitUITests: XCTestCase {
         XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be approved.", "a refresh keeps a failed Action's sentence until it is dismissed or the next Action supersedes it")
     }
 
-    func testASuccessfulActionAfterAFailureClearsItsSentence() {
-        var shouldFail = true
-        let model = BarSnapshotModel(actionHandler: { _ in shouldFail ? "No." : nil })
+    func testASuccessfulActionAfterAFailureClearsItsSentence() async {
+        let handler = GatedActionHandler(result: "No.")
+        handler.release()
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
         let item = GroupItem(id: "run-1", title: "Run")
         let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
 
         model.activate(approve, on: item, at: firstRunPath)
-        shouldFail = false
+        await waitUntil("the handler's sentence to be published") { model.actionErrorMessage == "No." }
+        handler.result = nil
         model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to finish again") { handler.finishedCount == 2 }
 
         XCTAssertNil(model.actionErrorMessage, "the next Action replaces the failure sentence")
     }
@@ -442,7 +448,7 @@ final class BarKitUITests: XCTestCase {
         )
     }
 
-    func testARefreshDoesNotClearAReplyThatFailedToSend() {
+    func testARefreshDoesNotClearAReplyThatFailedToSend() async {
         let item = GroupItem(id: "run-1", title: "Run")
         let snapshot = makeSnapshot(
             source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
@@ -457,6 +463,7 @@ final class BarKitUITests: XCTestCase {
         model.activate(sendBack, on: item, at: path)
         model.setReplyText("Please add a screenshot.")
         model.submitReply()
+        await waitUntil("the handler's sentence to be published") { model.actionErrorMessage == "That Run has already landed, so it cannot be sent back." }
         XCTAssertEqual(model.actionErrorMessage, "That Run has already landed, so it cannot be sent back.")
         XCTAssertEqual(model.pendingReply?.path, path, "a failed reply stays open so the line can be sent again")
 
@@ -477,6 +484,275 @@ final class BarKitUITests: XCTestCase {
         let model = BarSnapshotModel(actionHandler: { _ in nil })
 
         XCTAssertEqual(model.availableActions(on: runItemWithEveryKindOfAction()).map(\.id), ["approve", "send-back", "open-run"], "a handler makes buttons and replies available, but a link with no address is never offered")
+    }
+
+    func testPressingAButtonReturnsAtOnceAndTheHandlerIsCalledWithTheItemAndActionIds() async {
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        XCTAssertEqual(handler.requests, [BarActionRequest(itemId: "run-1", actionId: "approve")], "pressing the button calls the handler with the item id and the action id and no text")
+        XCTAssertEqual(handler.finishedCount, 0, "activate returned while the handler was still working: it had been called and had not finished, so the Popup was not frozen waiting for it")
+        XCTAssertNil(model.actionErrorMessage, "no sentence shows while the handler is still working")
+
+        await awaitPublishedActionError(on: model, afterReleasing: handler)
+    }
+
+    func testAHandlerThatFinishesLaterWithASentencePublishesItAsTheActionErrorMessage() async {
+        let sentence = "That Run has already landed, so it cannot be approved."
+        let handler = GatedActionHandler(result: sentence)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+        XCTAssertNil(model.actionErrorMessage, "no sentence shows while the handler is still working")
+
+        handler.release()
+
+        await waitUntil("the handler's sentence to be published") { model.actionErrorMessage == sentence }
+        XCTAssertEqual(model.actionErrorMessage, sentence, "when the handler finishes later with a sentence, the model publishes it as actionErrorMessage, exactly as a synchronous handler's sentence was published")
+    }
+
+    func testASentReplyStaysOpenWithItsTypedLineWhileTheHandlerRunsAndAfterAFailure() async {
+        let sentence = "That Run has already landed, so it cannot be sent back."
+        let handler = GatedActionHandler(result: sentence)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply, prompt: "What should change?")
+        let expectedReply = BarPendingReply(itemId: "run-1", path: firstRunPath, actionId: "send-back", prompt: "What should change?")
+
+        model.activate(sendBack, on: item, at: firstRunPath)
+        model.setReplyText("Please add a screenshot.")
+        model.submitReply()
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        XCTAssertEqual(handler.requests, [BarActionRequest(itemId: "run-1", actionId: "send-back", text: "Please add a screenshot.")], "sending passes the typed line to the handler with the item id and action id")
+        XCTAssertEqual(model.pendingReply, expectedReply, "the reply field stays open while the handler runs")
+        XCTAssertEqual(model.replyText, "Please add a screenshot.", "and the typed line stays while the handler runs")
+
+        handler.release()
+
+        await waitUntil("the handler's sentence to be published") { model.actionErrorMessage == sentence }
+
+        XCTAssertEqual(model.actionErrorMessage, sentence, "the failure sentence shows when the handler finishes")
+        XCTAssertEqual(model.pendingReply, expectedReply, "a failed reply stays open so the line can be sent again")
+        XCTAssertEqual(model.replyText, "Please add a screenshot.", "and the typed line stays after the failure, so the person does not retype it")
+    }
+
+    func testASentReplyClosesOnlyAfterTheHandlerReportsSuccess() async {
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply)
+
+        model.activate(sendBack, on: item, at: firstRunPath)
+        model.setReplyText("Please add a screenshot.")
+        model.submitReply()
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        XCTAssertEqual(handler.requests, [BarActionRequest(itemId: "run-1", actionId: "send-back", text: "Please add a screenshot.")], "sending passes the typed line to the handler with the item id and action id")
+        XCTAssertNotNil(model.pendingReply, "the reply field stays open while the handler runs")
+        XCTAssertEqual(model.replyText, "Please add a screenshot.", "and the typed line stays while the handler runs")
+
+        handler.release()
+
+        await waitUntil("the reply field to close") { model.pendingReply == nil }
+
+        XCTAssertNil(model.pendingReply, "the reply field closes after the handler reports success")
+        XCTAssertEqual(model.replyText, "", "and the typed line is cleared when the field closes")
+        XCTAssertNil(model.actionErrorMessage, "a handler that reports no failure leaves no sentence to show")
+    }
+
+    func testASuccessFromACancelledReplyDoesNotCloseAReplyOpenedSinceOnTheSameItem() async {
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply)
+        let expectedReply = BarPendingReply(itemId: "run-1", path: firstRunPath, actionId: "send-back")
+
+        model.activate(sendBack, on: item, at: firstRunPath)
+        model.setReplyText("First line.")
+        model.submitReply()
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        // While the first send is still running, the person cancels it and
+        // opens the reply on the same item and Action again, typing a new
+        // line. The reopened reply has the same values as the cancelled
+        // one; only the submission differs.
+        model.cancelReply()
+        model.activate(sendBack, on: item, at: firstRunPath)
+        model.setReplyText("Second line.")
+
+        await awaitPublishedActionError(on: model, afterReleasing: handler)
+
+        XCTAssertEqual(model.pendingReply, expectedReply, "the first send's success does not close the reply opened since, even on the same item and Action")
+        XCTAssertEqual(model.replyText, "Second line.", "and the line typed into the reopened reply is still there")
+
+        model.submitReply()
+        await waitUntil("the reply field to close") { model.pendingReply == nil }
+
+        XCTAssertEqual(handler.requests, [
+            BarActionRequest(itemId: "run-1", actionId: "send-back", text: "First line."),
+            BarActionRequest(itemId: "run-1", actionId: "send-back", text: "Second line.")
+        ], "each send reached the handler with its own typed line")
+        XCTAssertNil(model.pendingReply, "sending the reopened reply closes its field when its handler reports success")
+    }
+
+    func testAHandlerThatFinishesLaterWithNilLeavesNoSentence() async {
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+        XCTAssertNil(model.actionErrorMessage, "no sentence shows while the handler is still working")
+
+        // A nil result publishes no new value, so the test waits for a
+        // publication that lands after the handler finished (see
+        // `awaitPublishedActionError(on:afterReleasing:)`) and then
+        // reads the sentence back.
+        await awaitPublishedActionError(on: model, afterReleasing: handler)
+
+        XCTAssertNil(model.actionErrorMessage, "a handler that finishes later with nil leaves no sentence")
+    }
+
+    func testAHandlerThatFinishesAfterASnapshotWithoutItsItemStillPublishesItsSentence() async {
+        let sentence = "That Run has already landed, so it cannot be approved."
+        let handler = GatedActionHandler(result: sentence)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let model = BarSnapshotModel(
+            snapshot: makeSnapshot(
+                source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
+                sections: [.groups(GroupsSection(items: [item]))]
+            ),
+            actionHandler: handler.actionHandler
+        )
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        // A refresh hands in a Snapshot that no longer holds the item
+        // while the handler is still working.
+        model.setSnapshot(makeSnapshot(title: "Archon, refreshed", label: SnapshotLabel(text: "1")))
+
+        handler.release()
+
+        await waitUntil("the handler's sentence to be published") { model.actionErrorMessage == sentence }
+        XCTAssertEqual(model.actionErrorMessage, sentence, "a result is published even though the fresh Snapshot no longer holds the item, because the sentence is about what the person did")
+    }
+
+    func testALateSuccessFromAnEarlierActionDoesNotClearALaterActionsSentence() async {
+        let sentence = "That Run has already landed, so it cannot be approved."
+        let earlierHandler = GatedActionHandler(result: nil)
+        let laterHandler = GatedActionHandler(result: sentence)
+        let model = makeModelWithTwoGatedRunHandlers(earlierHandler: earlierHandler, laterHandler: laterHandler)
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: GroupItem(id: "run-1", title: "Run"), at: firstRunPath)
+        model.activate(approve, on: GroupItem(id: "run-2", title: "Run"), at: GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"]))
+
+        laterHandler.release()
+        await waitUntil("the later Action's sentence to be published") { model.actionErrorMessage == sentence }
+
+        earlierHandler.release()
+        await waitUntil("the earlier handler to finish") { earlierHandler.finishedCount == 1 }
+        await giveModelTurnToPublishOrDropLateResult()
+
+        XCTAssertEqual(model.actionErrorMessage, sentence, "the earlier Action's late success does not clear the sentence the later Action published")
+    }
+
+    func testALateFailureFromAnEarlierActionDoesNotReplaceALaterActionsSentence() async {
+        let earlierSentence = "The first Run could not be approved."
+        let sentence = "That Run has already landed, so it cannot be approved."
+        let earlierHandler = GatedActionHandler(result: earlierSentence)
+        let laterHandler = GatedActionHandler(result: sentence)
+        let model = makeModelWithTwoGatedRunHandlers(earlierHandler: earlierHandler, laterHandler: laterHandler)
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: GroupItem(id: "run-1", title: "Run"), at: firstRunPath)
+        model.activate(approve, on: GroupItem(id: "run-2", title: "Run"), at: GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"]))
+
+        laterHandler.release()
+        await waitUntil("the later Action's sentence to be published") { model.actionErrorMessage == sentence }
+
+        earlierHandler.release()
+        await waitUntil("the earlier handler to finish") { earlierHandler.finishedCount == 1 }
+        await giveModelTurnToPublishOrDropLateResult()
+
+        XCTAssertEqual(model.actionErrorMessage, sentence, "the earlier Action's late failure does not replace the sentence the later Action published")
+    }
+
+    func testALateFailureFromAnEarlierActionShowsWhenTheLaterActionSucceeded() async {
+        let earlierSentence = "The first Run could not be approved."
+        let earlierHandler = GatedActionHandler(result: earlierSentence)
+        let laterHandler = GatedActionHandler(result: nil)
+        let model = makeModelWithTwoGatedRunHandlers(earlierHandler: earlierHandler, laterHandler: laterHandler)
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: GroupItem(id: "run-1", title: "Run"), at: firstRunPath)
+        model.activate(approve, on: GroupItem(id: "run-2", title: "Run"), at: GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"]))
+
+        // The later Action finishes first, with success. Its nil publishes
+        // no visible change (no sentence was on screen), so the test waits
+        // for that publication — one landing after its handler finished —
+        // before releasing the earlier Action, rather than racing it.
+        await awaitPublishedActionError(on: model, afterReleasing: laterHandler)
+
+        XCTAssertNil(model.actionErrorMessage, "the later Action succeeded, so no sentence is on screen")
+
+        earlierHandler.release()
+
+        await waitUntil("the earlier Action's late failure sentence to be published") { model.actionErrorMessage == earlierSentence }
+        XCTAssertEqual(model.actionErrorMessage, earlierSentence, "the earlier Action's late failure still shows when the later Action succeeded and left no sentence on screen, so the person learns it failed")
+    }
+
+    func testALateFailureFromAnEarlierActionShowsWhileTheLaterActionIsStillRunning() async {
+        let earlierSentence = "The first Run could not be approved."
+        let earlierHandler = GatedActionHandler(result: earlierSentence)
+        let laterHandler = GatedActionHandler(result: nil)
+        let model = makeModelWithTwoGatedRunHandlers(earlierHandler: earlierHandler, laterHandler: laterHandler)
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: GroupItem(id: "run-1", title: "Run"), at: firstRunPath)
+        model.activate(approve, on: GroupItem(id: "run-2", title: "Run"), at: GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"]))
+        await waitUntil("both handlers to be called") { earlierHandler.requests.count == 1 && laterHandler.requests.count == 1 }
+
+        earlierHandler.release()
+
+        await waitUntil("the earlier Action's late failure sentence to be published") { model.actionErrorMessage == earlierSentence }
+        XCTAssertEqual(model.actionErrorMessage, earlierSentence, "the earlier Action's failure shows even though the later Action is still running, because no later Action's sentence is on screen")
+        XCTAssertEqual(laterHandler.finishedCount, 0, "the later Action had not finished")
+    }
+
+    func testALaterActionThatSucceedsClearsAnEarlierActionsLateFailureSentence() async {
+        let earlierSentence = "The first Run could not be approved."
+        let earlierHandler = GatedActionHandler(result: earlierSentence)
+        let laterHandler = GatedActionHandler(result: nil)
+        let model = makeModelWithTwoGatedRunHandlers(earlierHandler: earlierHandler, laterHandler: laterHandler)
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: GroupItem(id: "run-1", title: "Run"), at: firstRunPath)
+        model.activate(approve, on: GroupItem(id: "run-2", title: "Run"), at: GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"]))
+        await waitUntil("both handlers to be called") { earlierHandler.requests.count == 1 && laterHandler.requests.count == 1 }
+
+        earlierHandler.release()
+        await waitUntil("the earlier Action's late failure sentence to be published") { model.actionErrorMessage == earlierSentence }
+
+        // The later Action then succeeds. Its nil clears the earlier
+        // Action's sentence: the sentence on screen belongs to an earlier
+        // Action, so the later Action's result supersedes it.
+        laterHandler.release()
+        await waitUntil("the later Action's success to clear the earlier sentence") { model.actionErrorMessage == nil }
+        XCTAssertNil(model.actionErrorMessage, "the later Action's success clears the earlier Action's sentence it superseded")
     }
 
     // MARK: - Ticking times
@@ -593,7 +869,7 @@ final class BarKitUITests: XCTestCase {
     }
 
     @MainActor
-    func testThePopupDrawsAnOpenedReplyFieldAndAFailedActionSentence() throws {
+    func testThePopupDrawsAnOpenedReplyFieldAndAFailedActionSentence() async throws {
         let snapshot = try exampleSnapshot("archon-bar")
         let failureSentence = "That Run has already landed, so it cannot be approved."
         let model = BarSnapshotModel(snapshot: snapshot, actionHandler: { _ in
@@ -610,6 +886,7 @@ final class BarKitUITests: XCTestCase {
         model.activate(approve, on: waitingItem, at: waitingPath)
         model.activate(sendBack, on: waitingItem, at: waitingPath)
         model.setReplyText("Please add a screenshot.")
+        await waitUntil("the failed approve's sentence to be published") { model.actionErrorMessage == failureSentence }
 
         XCTAssertEqual(
             model.actionErrorMessage,
@@ -640,6 +917,7 @@ final class BarKitUITests: XCTestCase {
 
         let failureOnlyModel = expandedModel(for: snapshot, failureSentence: failureSentence)
         failureOnlyModel.activate(approve, on: waitingItem, at: waitingPath)
+        await waitUntil("the failed approve's sentence to be published") { failureOnlyModel.actionErrorMessage == failureSentence }
         XCTAssertEqual(
             failureOnlyModel.actionErrorMessage,
             failureSentence,
@@ -689,6 +967,66 @@ final class BarKitUITests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// Waits, up to five seconds, until `condition` holds, reading the state
+    /// a Bar reads back through the model's public interface. An
+    /// asynchronous handler finishes on its own task, so a test cannot
+    /// assert the published result in the same breath as the press that
+    /// started it; it waits here for the result to be published instead.
+    private func waitUntil(_ waitingFor: String, _ condition: () -> Bool) async {
+        if await pollUntil(condition) { return }
+        XCTFail("timed out after five seconds waiting for \(waitingFor)")
+    }
+
+    /// Releases `handler` and waits until the model publishes the Action
+    /// result that lands after the handler finished, up to five seconds.
+    /// A nil result shows no visible change for `waitUntil` to read, so
+    /// the tests that need one instead watch the model's published
+    /// sentence: the first publication after subscribing is dropped
+    /// (it is the value already showing), and one published while the
+    /// handler was still working, such as a press clearing an old
+    /// sentence, does not count because the handler has not finished
+    /// when it lands.
+    private func awaitPublishedActionError(on model: BarSnapshotModel, afterReleasing handler: GatedActionHandler) async {
+        let publishedAfterFinish = expectation(description: "an Action result is published after its handler finishes")
+        let subscription = model.$actionErrorMessage
+            .dropFirst()
+            .sink { _ in
+                if handler.finishedCount == 1 { publishedAfterFinish.fulfill() }
+            }
+        handler.release()
+        _ = await fulfillment(of: [publishedAfterFinish], timeout: 5)
+        subscription.cancel()
+    }
+
+    /// Gives the model its turn on the main actor after a handler has
+    /// finished, so a late result it publishes or drops has landed
+    /// before the test reads the sentence back: a dropped result
+    /// publishes nothing for `waitUntil` or
+    /// `awaitPublishedActionError(on:afterReleasing:)` to wait for, so
+    /// the wait here is a bounded hundred milliseconds rather than a
+    /// reading of the model.
+    private func giveModelTurnToPublishOrDropLateResult() async {
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+
+    /// One model whose one handler routes the Action on "run-1" to
+    /// `earlierHandler` and every other Run's Action to `laterHandler`,
+    /// so a test can press two Actions and finish their handlers in
+    /// either order, releasing each gate on its own. Routing lives here
+    /// once, instead of in every overlapping-Action test.
+    private func makeModelWithTwoGatedRunHandlers(
+        earlierHandler: GatedActionHandler, laterHandler: GatedActionHandler
+    ) -> BarSnapshotModel {
+        let earlierRunActionHandler = earlierHandler.actionHandler
+        let laterRunActionHandler = laterHandler.actionHandler
+        return BarSnapshotModel(actionHandler: { request in
+            if request.itemId == "run-1" {
+                return await earlierRunActionHandler(request)
+            }
+            return await laterRunActionHandler(request)
+        })
+    }
 
     /// archon-bar's Example Snapshot without its waiting Section: the
     /// same Snapshot a refresh hands the model when no Run is waiting.
@@ -797,5 +1135,115 @@ final class BarKitUITests: XCTestCase {
             label: label,
             sections: sections
         )
+    }
+}
+
+/// Polls `condition` every two milliseconds for up to about five
+/// seconds, returning whether it held: the one polling loop the tests
+/// and the gated handler below both wait on, so the bound on waiting
+/// is spelled once.
+private func pollUntil(_ condition: () -> Bool) async -> Bool {
+    for _ in 0..<2_500 {
+        if condition() { return true }
+        try? await Task.sleep(nanoseconds: 2_000_000)
+    }
+    return condition()
+}
+
+/// A stand-in Action handler for the Action tests: it records every request
+/// it is called with, then waits until the test releases it before
+/// finishing with the result the test gave it, so a test can look at the
+/// model while the handler is still working — the moment a slow handler
+/// used to freeze the Popup. Releasing it before a press makes it finish
+/// at once, which is how the fast-handler tests use it. The wait is bounded
+/// (about five seconds) so a handler that blocked its caller would fail
+/// the test instead of hanging it: no test holds the gate anywhere near
+/// that long.
+private final class GatedActionHandler: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recordedRequests: [BarActionRequest] = []
+    private var released = false
+    private var finished = 0
+    private var resultValue: String?
+
+    init(result: String?) {
+        resultValue = result
+    }
+
+    /// The handler a test hands the model: records the request, waits for
+    /// the release, then finishes with `result`.
+    var actionHandler: BarActionHandler {
+        { request in await self.handle(request) }
+    }
+
+    /// Every request the handler has been called with, in call order.
+    var requests: [BarActionRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedRequests
+    }
+
+    /// How many calls have finished past the gate.
+    var finishedCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return finished
+    }
+
+    /// The sentence a call made now returns when it finishes, or nil
+    /// for success. Each call takes the sentence current when it is
+    /// made, so a test changes it between presses to script a failure
+    /// then a success without the earlier call changing its answer.
+    var result: String? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return resultValue
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            resultValue = newValue
+        }
+    }
+
+    /// Lets every waiting — and future — call finish at once.
+    func release() {
+        lock.lock()
+        defer { lock.unlock() }
+        released = true
+    }
+
+    private func handle(_ request: BarActionRequest) async -> String? {
+        record(request)
+        let result = self.result
+        await waitUntilReleased()
+        markFinished()
+        return result
+    }
+
+    private func waitUntilReleased() async {
+        _ = await pollUntil { self.isReleased }
+    }
+
+    // The locked sections are synchronous helpers of their own, called
+    // from the asynchronous handler above: NSLock itself is unavailable
+    // from an asynchronous context.
+    private func record(_ request: BarActionRequest) {
+        lock.lock()
+        defer { lock.unlock() }
+        recordedRequests.append(request)
+    }
+
+    private func markFinished() {
+        lock.lock()
+        defer { lock.unlock() }
+        finished += 1
+    }
+
+    private var isReleased: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return released
     }
 }
