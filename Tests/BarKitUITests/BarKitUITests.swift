@@ -665,7 +665,7 @@ final class BarKitUITests: XCTestCase {
 
         earlierHandler.release()
         await waitUntil("the earlier handler to finish") { earlierHandler.finishedCount == 1 }
-        await giveModelTurnToPublishOrDropLateResult()
+        await giveModelTurn()
 
         XCTAssertEqual(model.actionErrorMessage, sentence, "the earlier Action's late success does not clear the sentence the later Action published")
     }
@@ -686,7 +686,7 @@ final class BarKitUITests: XCTestCase {
 
         earlierHandler.release()
         await waitUntil("the earlier handler to finish") { earlierHandler.finishedCount == 1 }
-        await giveModelTurnToPublishOrDropLateResult()
+        await giveModelTurn()
 
         XCTAssertEqual(model.actionErrorMessage, sentence, "the earlier Action's late failure does not replace the sentence the later Action published")
     }
@@ -753,6 +753,188 @@ final class BarKitUITests: XCTestCase {
         laterHandler.release()
         await waitUntil("the later Action's success to clear the earlier sentence") { model.actionErrorMessage == nil }
         XCTAssertNil(model.actionErrorMessage, "the later Action's success clears the earlier Action's sentence it superseded")
+    }
+
+    func testWhileAHandlerRunsTheModelMarksThePressedActionAsRunningAndClearsTheMarkWhenItSucceeds() async {
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        XCTAssertTrue(model.isActionRunning(approve.id, at: firstRunPath), "while the handler runs, the model marks that Action on that item's path as running")
+        XCTAssertFalse(model.isActionRunning("send-back", at: firstRunPath), "an Action that was not pressed is not marked running")
+
+        await awaitPublishedActionError(on: model, afterReleasing: handler)
+
+        XCTAssertFalse(model.isActionRunning(approve.id, at: firstRunPath), "the running mark clears when the handler finishes with success")
+    }
+
+    func testWhileAHandlerRunsTheModelMarksThePressedActionAsRunningAndClearsTheMarkWhenItFailsWithASentence() async {
+        let sentence = "That Run has already landed, so it cannot be approved."
+        let handler = GatedActionHandler(result: sentence)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        XCTAssertTrue(model.isActionRunning(approve.id, at: firstRunPath), "while the handler runs, the model marks that Action on that item's path as running")
+
+        handler.release()
+
+        await waitUntil("the handler's sentence to be published") { model.actionErrorMessage == sentence }
+        XCTAssertEqual(model.actionErrorMessage, sentence, "the failure sentence shows when the handler finishes")
+        XCTAssertFalse(model.isActionRunning(approve.id, at: firstRunPath), "the running mark clears when the handler finishes with a sentence")
+    }
+
+    func testPressingARunningActionAgainDoesNotCallTheHandlerAgainWhileOtherActionsStillCanBePressed() async {
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+        let goToManagerPane = SnapshotAction(id: "go-to-manager-pane", label: "Go to pm-bar-kit in herdr", kind: .button)
+        let otherRunPath = GroupItemPath(sectionKey: .position(0), itemIds: ["run-2"])
+
+        model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        model.activate(approve, on: item, at: firstRunPath)
+        // Give a wrongly-started second call its turn to record itself.
+        await giveModelTurn()
+
+        XCTAssertEqual(handler.requests, [BarActionRequest(itemId: "run-1", actionId: "approve")], "a second press of the running Action does not call the handler again")
+        XCTAssertTrue(model.isActionRunning(approve.id, at: firstRunPath), "the first press is still running")
+
+        model.activate(goToManagerPane, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called for another Action on the same item") { handler.requests.count == 2 }
+
+        XCTAssertTrue(model.isActionRunning(goToManagerPane.id, at: firstRunPath), "another Action on the same item can still be pressed and runs")
+        XCTAssertTrue(model.isActionRunning(approve.id, at: firstRunPath), "and the first Action is still running beside it")
+
+        model.activate(approve, on: GroupItem(id: "run-2", title: "Run"), at: otherRunPath)
+        await waitUntil("the handler to be called for the same Action on another item") { handler.requests.count == 3 }
+
+        XCTAssertEqual(handler.requests, [
+            BarActionRequest(itemId: "run-1", actionId: "approve"),
+            BarActionRequest(itemId: "run-1", actionId: "go-to-manager-pane"),
+            BarActionRequest(itemId: "run-2", actionId: "approve")
+        ], "the same Action on another item can still be pressed")
+        XCTAssertTrue(model.isActionRunning(approve.id, at: otherRunPath), "and it is marked running on that other item")
+
+        handler.release()
+        await waitUntil("every running mark to clear") {
+            !model.isActionRunning(approve.id, at: firstRunPath)
+                && !model.isActionRunning(goToManagerPane.id, at: firstRunPath)
+                && !model.isActionRunning(approve.id, at: otherRunPath)
+        }
+    }
+
+    func testSendingAReplyAgainWhileItsSendIsRunningDoesNotCallTheHandlerAgain() async {
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(actionHandler: handler.actionHandler)
+        let item = GroupItem(id: "run-1", title: "Run")
+        let sendBack = SnapshotAction(id: "send-back", label: "Send back", kind: .reply, prompt: "What should change?")
+        let expectedReply = BarPendingReply(itemId: "run-1", path: firstRunPath, actionId: "send-back", prompt: "What should change?")
+
+        model.activate(sendBack, on: item, at: firstRunPath)
+        model.setReplyText("Please add a screenshot.")
+        model.submitReply()
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        model.submitReply()
+        // Give a wrongly-started second call its turn to record itself.
+        await giveModelTurn()
+
+        XCTAssertEqual(handler.requests, [BarActionRequest(itemId: "run-1", actionId: "send-back", text: "Please add a screenshot.")], "sending the reply again while its send is running does not call the handler again")
+        XCTAssertTrue(model.isActionRunning(sendBack.id, at: firstRunPath), "the reply's Action is marked running while its send runs")
+        XCTAssertEqual(model.pendingReply, expectedReply, "and the reply field stays open while the send runs")
+        XCTAssertEqual(model.replyText, "Please add a screenshot.", "and the typed line stays while the send runs")
+
+        handler.release()
+        await waitUntil("the reply field to close") { model.pendingReply == nil }
+
+        XCTAssertFalse(model.isActionRunning(sendBack.id, at: firstRunPath), "the running mark clears when the send finishes")
+    }
+
+    func testTheSameActionOnAnotherItemWithTheSameItemIdIsNotMarkedRunning() async throws {
+        // archon-bar's Example repeats the child id "work": one under
+        // run-example-working and one under run-example-done-node, both
+        // in the working Section. The running mark is keyed by the
+        // item's path, not its bare id, so pressing an Action on one
+        // "work" never marks the other's.
+        let snapshot = try exampleSnapshot("archon-bar")
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(snapshot: snapshot, actionHandler: handler.actionHandler)
+        guard case .groups(let working) = snapshot.sections[1],
+              let workingRun = working.items.first(where: { $0.id == "run-example-working" }),
+              let workingWork = workingRun.children?.first(where: { $0.id == "work" }),
+              let doneRun = working.items.first(where: { $0.id == "run-example-done-node" }),
+              doneRun.children?.contains(where: { $0.id == "work" }) == true
+        else { return XCTFail("archon-bar's Example has a work item under two working Runs") }
+        let workingWorkPath = GroupItemPath(sectionKey: .id("working"), itemIds: ["run-example-working", "work"])
+        let doneWorkPath = GroupItemPath(sectionKey: .id("working"), itemIds: ["run-example-done-node", "work"])
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: workingWork, at: workingWorkPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+
+        XCTAssertEqual(handler.requests, [BarActionRequest(itemId: "work", actionId: "approve")], "the pressed item carries the bare id work, which the other Run's work item shares")
+        XCTAssertTrue(model.isActionRunning(approve.id, at: workingWorkPath), "the pressed Action is running on that work item at its path")
+        XCTAssertFalse(model.isActionRunning(approve.id, at: doneWorkPath), "the same Action on the other Run's work item, with the same item id, is not marked running")
+
+        handler.release()
+        await waitUntil("the running mark to clear") { !model.isActionRunning(approve.id, at: workingWorkPath) }
+    }
+
+    func testAFreshSnapshotHandedInWhileAnActionRunsKeepsItsRunningMarkWhileItsItemIsStillInIt() async {
+        let item = GroupItem(id: "run-1", title: "Run")
+        let snapshot = makeSnapshot(
+            source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
+            sections: [.groups(GroupsSection(items: [item]))]
+        )
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(snapshot: snapshot, actionHandler: handler.actionHandler)
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+        XCTAssertTrue(model.isActionRunning(approve.id, at: firstRunPath), "the pressed Action is running before the refresh")
+
+        model.setSnapshot(makeSnapshot(
+            source: "archon-bar", title: "Archon, refreshed", label: SnapshotLabel(text: "1"),
+            sections: [.groups(GroupsSection(items: [item]))]
+        ))
+
+        XCTAssertTrue(model.isActionRunning(approve.id, at: firstRunPath), "a fresh Snapshot handed in mid-run keeps the running mark while its item is still in it")
+
+        handler.release()
+        await waitUntil("the running mark to clear") { !model.isActionRunning(approve.id, at: firstRunPath) }
+    }
+
+    func testARunningMarkIsDroppedWhenAFreshSnapshotNoLongerHoldsItsItem() async {
+        let item = GroupItem(id: "run-1", title: "Run")
+        let snapshot = makeSnapshot(
+            source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
+            sections: [.groups(GroupsSection(items: [item]))]
+        )
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(snapshot: snapshot, actionHandler: handler.actionHandler)
+        let approve = SnapshotAction(id: "approve", label: "Approve", kind: .button)
+
+        model.activate(approve, on: item, at: firstRunPath)
+        await waitUntil("the handler to be called") { !handler.requests.isEmpty }
+        XCTAssertTrue(model.isActionRunning(approve.id, at: firstRunPath), "the pressed Action is running before the refresh")
+
+        model.setSnapshot(makeSnapshot(title: "Archon, refreshed", label: SnapshotLabel(text: "1")))
+
+        XCTAssertFalse(model.isActionRunning(approve.id, at: firstRunPath), "the running mark is dropped when the fresh Snapshot no longer holds its item")
+
+        handler.release()
+        await waitUntil("the handler to finish") { handler.finishedCount == 1 }
     }
 
     // MARK: - Ticking times
@@ -942,6 +1124,56 @@ final class BarKitUITests: XCTestCase {
         )
     }
 
+    // One Popup per drawing, each on its own model, as in the
+    // reply-and-failure drawing test above: a renderer asked twice
+    // for the same Popup may hand back its first drawing.
+    @MainActor
+    func testThePopupDrawsARunningActionAsWorking() async throws {
+        let snapshot = try exampleSnapshot("archon-bar")
+        guard let waiting = waitingRunActions(in: snapshot) else { return }
+
+        let (plainModel, _) = gatedExpandedModel(for: snapshot)
+        let plainImage = try popupImage(of: plainModel)
+
+        let (runningModel, runningHandler) = gatedExpandedModel(for: snapshot)
+        runningModel.activate(waiting.approve, on: waiting.item, at: waiting.path)
+        await waitUntil("the handler to be called") { !runningHandler.requests.isEmpty }
+        XCTAssertTrue(runningModel.isActionRunning(waiting.approve.id, at: waiting.path), "the pressed approve Action is running, for the Popup to draw it as working")
+
+        XCTAssertNotEqual(
+            try popupImage(of: runningModel).tiffRepresentation,
+            plainImage.tiffRepresentation,
+            "the drawn Popup with approve still running differs from the Popup with nothing running, so its button is drawn as working rather than as a pressable button"
+        )
+        runningHandler.release()
+    }
+
+    @MainActor
+    func testThePopupDrawsASendingReplyAsWorking() async throws {
+        let snapshot = try exampleSnapshot("archon-bar")
+        guard let waiting = waitingRunActions(in: snapshot) else { return }
+
+        let (replyOpenModel, _) = gatedExpandedModel(for: snapshot)
+        replyOpenModel.activate(waiting.sendBack, on: waiting.item, at: waiting.path)
+        replyOpenModel.setReplyText("Please add a screenshot.")
+        XCTAssertNotNil(replyOpenModel.pendingReply, "the reply-only Popup has the reply open and not sending")
+        let replyOpenImage = try popupImage(of: replyOpenModel)
+
+        let (sendingModel, sendingHandler) = gatedExpandedModel(for: snapshot)
+        sendingModel.activate(waiting.sendBack, on: waiting.item, at: waiting.path)
+        sendingModel.setReplyText("Please add a screenshot.")
+        sendingModel.submitReply()
+        await waitUntil("the handler to be called for the reply") { !sendingHandler.requests.isEmpty }
+        XCTAssertTrue(sendingModel.isActionRunning(waiting.sendBack.id, at: waiting.path), "the reply's Action is running, for the Popup to draw its Send as working")
+
+        XCTAssertNotEqual(
+            try popupImage(of: sendingModel).tiffRepresentation,
+            replyOpenImage.tiffRepresentation,
+            "the drawn Popup while the reply is sending differs from the Popup with the reply open but not sending, so Send is drawn as working rather than as a pressable Send"
+        )
+        sendingHandler.release()
+    }
+
     // MARK: - The FlowLayout seam
 
     @MainActor
@@ -999,14 +1231,16 @@ final class BarKitUITests: XCTestCase {
         subscription.cancel()
     }
 
-    /// Gives the model its turn on the main actor after a handler has
-    /// finished, so a late result it publishes or drops has landed
-    /// before the test reads the sentence back: a dropped result
-    /// publishes nothing for `waitUntil` or
-    /// `awaitPublishedActionError(on:afterReleasing:)` to wait for, so
-    /// the wait here is a bounded hundred milliseconds rather than a
-    /// reading of the model.
-    private func giveModelTurnToPublishOrDropLateResult() async {
+    /// Gives the model — and any task it started — its turn, so what
+    /// that turn does has landed before the test reads the model back:
+    /// a late result it publishes or drops (a dropped result publishes
+    /// nothing for `waitUntil` or
+    /// `awaitPublishedActionError(on:afterReleasing:)` to wait for), or
+    /// a handler call a press that should have started nothing wrongly
+    /// started, recording itself. The wait here is a bounded hundred
+    /// milliseconds rather than a reading of the model, spelled once
+    /// for every test that needs that turn.
+    private func giveModelTurn() async {
         try? await Task.sleep(nanoseconds: 100_000_000)
     }
 
@@ -1065,6 +1299,38 @@ final class BarKitUITests: XCTestCase {
         })
         expandEveryGroupItem(in: model)
         return model
+    }
+
+    /// A model for `snapshot`, every group item opened, with its own
+    /// gated handler that stays running until released: one Popup per
+    /// drawing in the running-Action test, so a press on it is still
+    /// running when its Popup is drawn.
+    private func gatedExpandedModel(for snapshot: Snapshot) -> (BarSnapshotModel, GatedActionHandler) {
+        let handler = GatedActionHandler(result: nil)
+        let model = BarSnapshotModel(snapshot: snapshot, actionHandler: handler.actionHandler)
+        expandEveryGroupItem(in: model)
+        return (model, handler)
+    }
+
+    /// archon-bar's Example waiting Run, its approve and send-back
+    /// Actions, and its path: the one waiting Run the running-Action
+    /// drawing tests press, read back out of the Example Snapshot they
+    /// hand the Popup, so neither test rebuilds that lookup.
+    private func waitingRunActions(in snapshot: Snapshot) -> (
+        item: GroupItem, approve: SnapshotAction, sendBack: SnapshotAction, path: GroupItemPath
+    )? {
+        guard case .groups(let waiting) = snapshot.sections[0],
+              let waitingItem = waiting.items.first,
+              let approve = waitingItem.actions?.first(where: { $0.id == "approve" }),
+              let sendBack = waitingItem.actions?.first(where: { $0.id == "send-back" })
+        else {
+            XCTFail("archon-bar's Example has a waiting Run with approve and send-back Actions")
+            return nil
+        }
+        return (
+            waitingItem, approve, sendBack,
+            GroupItemPath(sectionKey: .id("waiting"), itemIds: [waitingItem.id])
+        )
     }
 
     /// The Popup drawn to an image at scale 1, so two drawings of it can be

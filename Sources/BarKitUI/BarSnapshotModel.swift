@@ -112,7 +112,11 @@ public struct BarPendingReply: Equatable, Sendable {
 /// one `BarActionHandler` the Bar passed in. The model runs on the main
 /// actor, so a Bar crosses into it from the main thread, as SwiftUI does.
 /// Pressing a button or sending a reply starts the handler in a task
-/// and returns at once; when the handler finishes, its result is
+/// and returns at once. While the handler runs, the model marks that
+/// Action — on that item's path, since item ids repeat between parents —
+/// as running (`isActionRunning(_:at:)`), and pressing it again starts
+/// nothing; every other Action can still be pressed. When the handler
+/// finishes, the mark clears and its result is
 /// published here on the main actor — a failure as its one plain
 /// sentence in `actionErrorMessage`, kept until it is dismissed or the
 /// next Action supersedes it. A finished result is published unless the
@@ -121,12 +125,12 @@ public struct BarPendingReply: Equatable, Sendable {
 /// with its nil nor replace it with its own sentence, while its failure
 /// still shows when no later sentence is on screen — the later Action
 /// succeeded, or is still running. Handing in a fresh
-/// Snapshot keeps the search text, the open items, a reply being typed
-/// and a failure sentence for as long as their list or item is still in
-/// the Snapshot — a refresh
+/// Snapshot keeps the search text, the open items, a reply being typed,
+/// the Actions still running and a failure sentence for as long as their
+/// list or item is still in the Snapshot — a refresh
 /// every 15 seconds while the Popup is open must not wipe what the person
-/// is doing or has just been told — and drops the search text, open items
-/// and pending reply when their list or item has gone.
+/// is doing or has just been told — and drops the search text, open items,
+/// pending reply and running marks when their list or item has gone.
 ///
 /// The Label is deliberately not drawn from this model. The model owns a
 /// `labelModel` (see `BarLabelModel`), and `BarLabelView` watches only that,
@@ -172,6 +176,24 @@ public final class BarSnapshotModel: ObservableObject {
     /// has no id, so two lists in one Snapshot keep separate text.
     @Published private var searchTextByList: [String: String] = [:]
 
+    /// Which Action on which item is still running its handler, by the
+    /// press's sequence number: item ids repeat between parents, so the
+    /// item is keyed by its path, and the sequence ownership lets a late
+    /// finish tell its own mark from a mark a fresh Snapshot pruned and
+    /// a new press at the same path took again. Read back through
+    /// `isActionRunning(_:at:)`; published, so the Popup redraws a
+    /// button as working the moment it is pressed and back to normal
+    /// the moment its handler finishes.
+    @Published private var runningActionSequences: [RunningActionKey: Int] = [:]
+
+    /// One running Action: the item it sits on, by path, and its id.
+    /// `let`, not `var`: these values key a dictionary, and a key that
+    /// changed after insertion would never be found again.
+    private struct RunningActionKey: Hashable {
+        let path: GroupItemPath
+        let actionId: String
+    }
+
     /// The plain sentence shown when an Action is pressed but the Bar
     /// passed in no handler to perform it.
     private static let missingHandlerMessage = "This Bar cannot perform that action."
@@ -181,7 +203,7 @@ public final class BarSnapshotModel: ObservableObject {
 
     /// Sequence number minted for each Action press that can show a
     /// sentence — a button press or a sent reply through
-    /// `perform(_:submittedReply:)`, and a press the Popup cannot
+    /// `perform(_:at:submittedReply:)`, and a press the Popup cannot
     /// perform at all (see `showImmediateActionError(_:)`). Opening a
     /// reply field starts no handler and mints none, so an in-flight
     /// Action's result still publishes while a reply is being typed.
@@ -237,12 +259,12 @@ public final class BarSnapshotModel: ObservableObject {
     /// Hands the model the Snapshot from a fresh reading. Publishes the new
     /// Snapshot on this model, and on the Label model only if its text or
     /// color changed from the one already drawn. Search text, open group
-    /// items and a reply being typed survive while their list or item is
-    /// still in the new Snapshot, and are dropped when it has gone. A
-    /// failure sentence from an Action also survives: the Popup refreshes
-    /// every 15 seconds while it is open, and the sentence must not vanish
-    /// before the person has read it — it stays until it is dismissed or
-    /// the next Action supersedes it.
+    /// items, a reply being typed and the mark of an Action still running
+    /// survive while their list or item is still in the new Snapshot, and
+    /// are dropped when it has gone. A failure sentence from an Action
+    /// also survives: the Popup refreshes every 15 seconds while it is
+    /// open, and the sentence must not vanish before the person has read
+    /// it — it stays until it is dismissed or the next Action supersedes it.
     public func setSnapshot(_ snapshot: Snapshot) {
         self.snapshot = snapshot
         labelModel.update(label: snapshot.label)
@@ -314,6 +336,16 @@ public final class BarSnapshotModel: ObservableObject {
 
     // MARK: - Actions
 
+    /// Whether the Action with `actionId` on the item at `path` is still
+    /// running its handler — pressed, and not yet finished. The Popup
+    /// draws such an Action's button (or a reply's Send) as working and
+    /// does not let it be pressed again; the mark is keyed by the item's
+    /// path and the Action's id, so the same Action on another item that
+    /// shares the item id is not marked running.
+    public func isActionRunning(_ actionId: String, at path: GroupItemPath) -> Bool {
+        runningActionSequences[RunningActionKey(path: path, actionId: actionId)] != nil
+    }
+
     /// The Actions on one group item that the Popup can actually perform,
     /// in the order the Bar sent them: a link only when it has an address
     /// to open, and a button or reply only when the Bar passed a handler
@@ -341,7 +373,7 @@ public final class BarSnapshotModel: ObservableObject {
     public func activate(_ action: SnapshotAction, on item: GroupItem, at path: GroupItemPath) {
         switch action.kind {
         case .button:
-            perform(BarActionRequest(itemId: item.id, actionId: action.id))
+            perform(BarActionRequest(itemId: item.id, actionId: action.id), at: path)
         case .reply:
             guard actionHandler != nil else {
                 showImmediateActionError(Self.missingHandlerMessage)
@@ -378,7 +410,7 @@ public final class BarSnapshotModel: ObservableObject {
             itemId: pendingReply.itemId, actionId: pendingReply.actionId,
             text: replyText
         )
-        perform(request, submittedReply: pendingReply)
+        perform(request, at: pendingReply.path, submittedReply: pendingReply)
     }
 
     /// Closes the pending reply without calling the handler.
@@ -425,15 +457,24 @@ public final class BarSnapshotModel: ObservableObject {
 
     private func perform(
         _ request: BarActionRequest,
+        at path: GroupItemPath,
         submittedReply: BarPendingReply? = nil
     ) {
         guard let actionHandler else {
             showImmediateActionError(Self.missingHandlerMessage)
             return
         }
+        // A press of an Action whose handler is still running starts
+        // nothing: no second handler call, no new sequence number, and
+        // the sentence on screen stays as it was. Every other Action —
+        // another id here, or the same id at another item's path —
+        // falls through and runs.
+        let runningKey = RunningActionKey(path: path, actionId: request.actionId)
+        guard runningActionSequences[runningKey] == nil else { return }
         lastStartedActionSequence += 1
         let sequence = lastStartedActionSequence
         clearDisplayedSentence()
+        runningActionSequences[runningKey] = sequence
         if submittedReply != nil {
             replySubmissionAwaitingResultSequence = sequence
         }
@@ -445,14 +486,15 @@ public final class BarSnapshotModel: ObservableObject {
         Task {
             let result = await actionHandler(request)
             self.finishAction(
-                with: result, sequence: sequence, submittedReply: submittedReply
+                with: result, sequence: sequence, runningKey: runningKey,
+                submittedReply: submittedReply
             )
         }
     }
 
     /// Publishes a finished handler's result, on the main actor (the
     /// model runs there, and the task in
-    /// `perform(_:submittedReply:)` inherits it), so
+    /// `perform(_:at:submittedReply:)` inherits it), so
     /// the Popup draws the sentence, or the closed reply field, in the
     /// same pass that publishes it. The result is published unless the
     /// sentence on screen belongs to an Action started later than this
@@ -469,7 +511,18 @@ public final class BarSnapshotModel: ObservableObject {
     /// success still closes the reply that was submitted (never a
     /// different reply opened since), superseded or not, because the
     /// send did succeed and the typed line is no longer waiting on it.
-    private func finishAction(with result: String?, sequence: Int, submittedReply: BarPendingReply?) {
+    /// The running mark clears here whatever the result — the button
+    /// returns to normal in the same pass that publishes the result —
+    /// but only this press's own mark: a fresh Snapshot may have pruned
+    /// it while the handler ran and the item, come back, been pressed
+    /// again, and this late finish must not clear that new run's mark.
+    private func finishAction(
+        with result: String?, sequence: Int, runningKey: RunningActionKey,
+        submittedReply: BarPendingReply?
+    ) {
+        if runningActionSequences[runningKey] == sequence {
+            runningActionSequences.removeValue(forKey: runningKey)
+        }
         // Sequences start at 1, so a missing owner reads as 0 — earlier
         // than any Action — and never blocks a publication.
         let displayedSentenceIsFromLaterAction = (displayedSentenceSequence ?? 0) > sequence
@@ -502,6 +555,11 @@ public final class BarSnapshotModel: ObservableObject {
         if let pendingReply, !groupPaths.contains(pendingReply.path) {
             clearPendingReply()
         }
+        // A running mark whose item a fresh Snapshot no longer holds is
+        // dropped with the rest of that item's interaction state; its
+        // handler still finishes and still publishes its result (see
+        // `finishAction`), it just has no button left to mark.
+        runningActionSequences = runningActionSequences.filter { groupPaths.contains($0.key.path) }
     }
 
     /// Every group item path in a Snapshot, nested children included.

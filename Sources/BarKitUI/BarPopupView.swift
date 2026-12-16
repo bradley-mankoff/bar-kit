@@ -15,7 +15,11 @@ import BarSnapshot
 /// place, nested, showing its working and waiting Ticking times and
 /// its Actions: a button calls the Bar's handler through the model, a
 /// reply first asks for one line under the item, and a link opens its
-/// address. A failed Action's one plain sentence shows under the
+/// address. An Action whose handler is still running draws its button
+/// as working — a spinner and an ellipsis after its label — and cannot
+/// be pressed again until the handler finishes; a reply's Send while
+/// the reply is sending does the same. Every other Action stays
+/// pressable. A failed Action's one plain sentence shows under the
 /// scrolling body, above the footer, so it is seen wherever the person
 /// has scrolled to. The interaction state behind all of this — search text, open
 /// items, the pending reply — lives on the model (see `BarSnapshotModel`),
@@ -325,16 +329,7 @@ public struct BarPopupView<Footer: View>: View {
                 // a Run waiting on the person carries five of them.
                 FlowLayout(spacing: 6) {
                     ForEach(actions) { action in
-                        Button(action: { model.activate(action, on: item, at: path) }) {
-                            if let symbol = action.symbol {
-                                Label(action.label, systemImage: symbol)
-                            } else {
-                                Text(action.label)
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .fixedSize(horizontal: true, vertical: false)
+                        actionButton(action, on: item, at: path)
                     }
                 }
             }
@@ -349,9 +344,7 @@ public struct BarPopupView<Footer: View>: View {
                     )
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { model.submitReply() }
-                    Button("Send", action: { model.submitReply() })
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                    replySendButton(for: pending)
                     Button("Cancel", action: { model.cancelReply() })
                         .buttonStyle(.borderless)
                         .controlSize(.small)
@@ -366,6 +359,63 @@ public struct BarPopupView<Footer: View>: View {
                 .padding(.leading, 18)
             }
         })
+    }
+
+    /// One Action's button: its label as the Bar sent it, or — while
+    /// its handler is still running — that label with an ellipsis after
+    /// it and a spinner beside it, disabled so it cannot be pressed
+    /// again. The mark comes from the model (`isActionRunning(_:at:)`),
+    /// keyed by this item's path and the Action's id, so another item's
+    /// namesake button keeps its normal drawing.
+    private func actionButton(
+        _ action: SnapshotAction, on item: GroupItem, at path: GroupItemPath
+    ) -> some View {
+        let isRunning = model.isActionRunning(action.id, at: path)
+        let label = isRunning ? "\(action.label)…" : action.label
+        return workingButton(isWorking: isRunning, action: {
+            model.activate(action, on: item, at: path)
+        }) {
+            if let symbol = action.symbol {
+                Label(label, systemImage: symbol)
+            } else {
+                Text(label)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// A pending reply's Send button: "Send", or — while the reply is
+    /// sending — "Sending…" with a spinner beside it, disabled so the
+    /// reply cannot be sent twice. The field and its typed line stay as
+    /// they are either way (see `BarSnapshotModel.submitReply()`).
+    private func replySendButton(for pending: BarPendingReply) -> some View {
+        let isSending = model.isActionRunning(pending.actionId, at: pending.path)
+        return workingButton(isWorking: isSending, action: { model.submitReply() }) {
+            Text(isSending ? "Sending…" : "Send")
+        }
+    }
+
+    /// A bordered small button drawn as working while its work runs: a
+    /// spinner beside `content`, and disabled so it cannot be pressed
+    /// again. The one place that drawing is made, so an Action's button
+    /// and a reply's Send cannot drift apart on what "working" looks
+    /// like or whether it can be pressed.
+    private func workingButton<Content: View>(
+        isWorking: Bool, action: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if isWorking {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                content()
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(isWorking)
     }
 
     @ViewBuilder
