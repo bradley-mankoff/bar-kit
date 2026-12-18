@@ -41,7 +41,7 @@ public struct BarPopupView<Footer: View>: View {
     /// How far, in points, the children of an opened group item are
     /// indented from their parent; each nested level adds it again, so
     /// a child's time still sits at the Popup's right edge.
-    public static var nestedIndent: CGFloat { 34 }
+    static var nestedIndent: CGFloat { 34 }
 
     /// How often Ticking times are redrawn, in seconds.
     public static var tickingRedrawInterval: TimeInterval { 15 }

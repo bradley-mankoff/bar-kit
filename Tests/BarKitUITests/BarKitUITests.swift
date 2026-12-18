@@ -5,8 +5,9 @@ import SwiftUI
 import XCTest
 import BarSnapshot
 // @testable so the FlowLayout test below can lay out fixed-size boxes
-// through the same Layout the Popup wraps its Action buttons in; every
-// other test crosses only the public seam.
+// through the same Layout the Popup wraps its Action buttons in, and so
+// the nested-indent test can read the Popup's internal indent value;
+// every other test crosses only the public seam.
 @testable import BarKitUI
 import TestSupport
 
@@ -17,7 +18,10 @@ import TestSupport
 /// an image rendered from the Popup — never through a view's internals. The
 /// one exception is the FlowLayout test: it lays out fixed-size boxes through
 /// the internal Layout directly, because the Popup's fixed width gives no
-/// public reading of the width its sizeThatFits reports. The Snapshot model
+/// public reading of the width its sizeThatFits reports. A second exception
+/// is the nested-indent test: it reads BarPopupView's internal indent value
+/// directly, because that value has no public reading and measuring text
+/// origins from rendered pixels would be brittle. The Snapshot model
 /// runs on the main actor, so these tests cross its seam from there too.
 @MainActor
 final class BarKitUITests: XCTestCase {
@@ -1037,13 +1041,6 @@ final class BarKitUITests: XCTestCase {
         }
     }
 
-    func testTheIndentOfAnOpenedGroupItemsChildrenIs34Points() {
-        XCTAssertEqual(
-            BarPopupView<EmptyView>.nestedIndent, 34,
-            "the children of an opened group item are indented 34 points from their parent, each nested level adding the same indent"
-        )
-    }
-
     @MainActor
     func testThePopupSkipsASectionKindItDoesNotKnowWithoutFailing() throws {
         let json = """
@@ -1191,6 +1188,15 @@ final class BarKitUITests: XCTestCase {
             "the drawn Popup while the reply is sending differs from the Popup with the reply open but not sending, so Send is drawn as working rather than as a pressable Send"
         )
         sendingHandler.release()
+    }
+
+    // MARK: - The nested-row indent (a named value, not a rendered check)
+
+    func testTheIndentOfAnOpenedGroupItemsChildrenIs34Points() {
+        XCTAssertEqual(
+            BarPopupView<EmptyView>.nestedIndent, 34,
+            "BarPopupView's named indent for an opened group item's children is 34 points"
+        )
     }
 
     // MARK: - The FlowLayout seam
