@@ -1035,8 +1035,8 @@ final class BarKitUITests: XCTestCase {
                 "\(source)'s Popup — figures, meters, links and notices — renders to an image"
             )
             XCTAssertEqual(
-                image.size.width, 323,
-                "\(source)'s Popup is 323 points wide"
+                image.size.width, 380,
+                "\(source)'s Popup is 380 points wide"
             )
         }
     }
@@ -1063,6 +1063,110 @@ final class BarKitUITests: XCTestCase {
         XCTAssertNotNil(
             renderer.nsImage,
             "an unknown Section kind is skipped rather than failing the Popup"
+        )
+    }
+
+    @MainActor
+    func testThePopupDrawsAGroupItemsDetailOnItsTitleLine() throws {
+        let plainItem = GroupItem(id: "work", title: "work", value: SnapshotValue(text: "21m"))
+        let detailedItem = GroupItem(
+            id: "work", title: "work", detail: "Claude Opus 5.5 \u{00B7} high",
+            value: SnapshotValue(text: "21m")
+        )
+
+        let plainImage = try groupPopupImage(for: plainItem)
+        let detailedImage = try groupPopupImage(for: detailedItem)
+
+        XCTAssertEqual(
+            detailedImage.size.height, plainImage.size.height,
+            "the detail sits on the title's line rather than under it, so the row is no taller than without it; a detail drawn on its own line, as a subtitle is, would make the Popup taller"
+        )
+        XCTAssertNotEqual(
+            try hostedGroupPopupTiff(for: detailedItem), try hostedGroupPopupTiff(for: plainItem),
+            "the detail is drawn, so the Popup with it differs from the Popup without it"
+        )
+    }
+
+    @MainActor
+    func testAGroupItemWhoseTitleAndDetailOverflowThePopupIsStillOneTitleLineTall() throws {
+        let plainItem = GroupItem(
+            id: "work", title: "spec-review-and-building-the-thing",
+            value: SnapshotValue(text: "21m")
+        )
+        let overflowingItem = GroupItem(
+            id: "work", title: "spec-review-and-building-the-thing",
+            detail: "Claude Opus 5.5 \u{00B7} high \u{00B7} a model and thinking level with a great deal more text after it that keeps going and going and going",
+            value: SnapshotValue(text: "21m")
+        )
+
+        let subtitledItem = GroupItem(
+            id: "work", title: "spec-review-and-building-the-thing",
+            subtitle: "Claude Opus 5.5 \u{00B7} high",
+            value: SnapshotValue(text: "21m")
+        )
+
+        let plainImage = try groupPopupImage(for: plainItem)
+        let overflowingImage = try groupPopupImage(for: overflowingItem)
+        let subtitledImage = try groupPopupImage(for: subtitledItem)
+
+        XCTAssertGreaterThan(
+            subtitledImage.size.height, plainImage.size.height,
+            "the same text as a subtitle is one line taller, so this measurement can tell one title line from two"
+        )
+        XCTAssertEqual(
+            overflowingImage.size.height, plainImage.size.height,
+            "a title and detail that together overflow the Popup still render one title line tall, rather than wrapping the detail onto a second line"
+        )
+        XCTAssertNotEqual(
+            try hostedGroupPopupTiff(for: overflowingItem), try hostedGroupPopupTiff(for: plainItem),
+            "the overflowing detail is still drawn, cut at its end, so the Popup with it differs from the Popup without it"
+        )
+    }
+
+    @MainActor
+    func testThePopupDrawsTheDetailOfAStruckGroupItemAsUsual() throws {
+        let plainItem = GroupItem(
+            id: "review", title: "review", value: SnapshotValue(text: "Skipped"), struck: true
+        )
+        let detailedItem = GroupItem(
+            id: "review", title: "review", detail: "Claude Opus 5.5 \u{00B7} high",
+            value: SnapshotValue(text: "Skipped"), struck: true
+        )
+
+        let plainImage = try groupPopupImage(for: plainItem)
+        let detailedImage = try groupPopupImage(for: detailedItem)
+
+        XCTAssertEqual(
+            detailedImage.size.height, plainImage.size.height,
+            "a struck item's detail sits on its title's line like any other, so the row is no taller"
+        )
+        XCTAssertNotEqual(
+            try hostedGroupPopupTiff(for: detailedItem), try hostedGroupPopupTiff(for: plainItem),
+            "a struck item's detail is drawn as usual, so the Popup with it differs from the Popup without it"
+        )
+    }
+
+    @MainActor
+    func testThePopupDrawsAGroupItemsDetailWithItsSubtitleWithoutMakingTheRowTaller() throws {
+        let subtitleOnlyItem = GroupItem(
+            id: "work", title: "work", subtitle: "DeepSeek V4.1 Flash",
+            value: SnapshotValue(text: "4m")
+        )
+        let detailedItem = GroupItem(
+            id: "work", title: "work", subtitle: "DeepSeek V4.1 Flash",
+            detail: "Claude Opus 5.5 \u{00B7} high", value: SnapshotValue(text: "4m")
+        )
+
+        let subtitleOnlyImage = try groupPopupImage(for: subtitleOnlyItem)
+        let detailedImage = try groupPopupImage(for: detailedItem)
+
+        XCTAssertEqual(
+            detailedImage.size.height, subtitleOnlyImage.size.height,
+            "the subtitle keeps its own line under a title with a detail, so the row is no taller than with the subtitle alone"
+        )
+        XCTAssertNotEqual(
+            try hostedGroupPopupTiff(for: detailedItem), try hostedGroupPopupTiff(for: subtitleOnlyItem),
+            "the detail is drawn beside the subtitle, so the Popup with both differs from the Popup with the subtitle alone"
         )
     }
 
@@ -1337,6 +1441,59 @@ final class BarKitUITests: XCTestCase {
         )
     }
 
+    /// The Popup drawn for a Snapshot holding only `item` in one groups
+    /// Section, so the detail drawing tests compare two Popups that
+    /// differ only in the one item they were handed.
+    @MainActor
+    private func groupPopupImage(for item: GroupItem) throws -> NSImage {
+        let model = BarSnapshotModel(snapshot: makeSnapshot(
+            source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
+            sections: [.groups(GroupsSection(items: [item]))]
+        ))
+        return try popupImage(of: model)
+    }
+
+    /// The Popup for a Snapshot holding only `item`, drawn through a
+    /// hosting view and returned as TIFF data, for the detail tests'
+    /// pixel comparisons. ImageRenderer leaves the scrolling body's
+    /// contents undrawn in a test process -- a drawing of the Popup made
+    /// through it shows the footer and divider but no section rows -- so
+    /// two Popups differing only inside the body, as a detail on the
+    /// title's line, compare equal through it however the body changed.
+    /// A hosting view drawn to a bitmap after the runloop has turned
+    /// draws the body. The spin polls until drawn pixels appear above
+    /// the footer (bitmap rows at high y, where the body sits) rather
+    /// than sleeping a fixed spell and trusting the body drew by then.
+    @MainActor
+    private func hostedGroupPopupTiff(for item: GroupItem) throws -> Data {
+        let model = BarSnapshotModel(snapshot: makeSnapshot(
+            source: "archon-bar", title: "Archon", label: SnapshotLabel(text: "1"),
+            sections: [.groups(GroupsSection(items: [item]))]
+        ))
+        let hosting = NSHostingView(rootView: BarPopupView(model: model))
+        let fitting = hosting.fittingSize
+        hosting.frame = NSRect(x: 0, y: 0, width: fitting.width, height: fitting.height)
+        let bounds = NSRect(x: 0, y: 0, width: fitting.width, height: fitting.height)
+        var drawn: NSBitmapImageRep?
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            hosting.layoutSubtreeIfNeeded()
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: bounds) else { continue }
+            hosting.cacheDisplay(in: bounds, to: rep)
+            drawn = rep
+            var bodyDrawn = false
+            for y in stride(from: Int(fitting.height) - 2, through: Int(fitting.height) - 24, by: -4) {
+                for x in stride(from: 4, to: Int(fitting.width) - 4, by: 8) {
+                    if (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.05 { bodyDrawn = true; break }
+                }
+                if bodyDrawn { break }
+            }
+            if bodyDrawn { break }
+        }
+        return try XCTUnwrap(drawn?.tiffRepresentation, "the Popup renders to an image")
+    }
+
     /// The Popup drawn to an image at scale 1, so two drawings of it can be
     /// compared pixel for pixel.
     @MainActor
@@ -1517,3 +1674,16 @@ private final class GatedActionHandler: @unchecked Sendable {
         return released
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+

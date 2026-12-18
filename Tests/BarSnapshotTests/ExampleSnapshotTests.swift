@@ -86,6 +86,19 @@ final class ExampleSnapshotTests: XCTestCase {
         }
     }
 
+    func testTheArchonBarExampleHoldsADetailOnOneChildNode() throws {
+        let archon = try example("archon-bar")
+        let detailed = groupItems(in: archon).filter { $0.detail != nil }
+        XCTAssertEqual(
+            detailed.map(\.id), ["build"],
+            "archon-bar's Example holds one child node with a detail — the build step, showing its model on its title's line — for both renderers to test against"
+        )
+        XCTAssertEqual(
+            detailed.first?.detail, "Muse Spark \u{00B7} max",
+            "the one detailed child node carries its model and thinking level as the detail"
+        )
+    }
+
     func testTheArchonBarExampleHoldsAStruckChildNode() throws {
         let archon = try example("archon-bar")
         let struck = groupItems(in: archon).filter(\.struck)
