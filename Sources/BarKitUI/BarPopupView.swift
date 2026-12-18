@@ -1,7 +1,7 @@
 import SwiftUI
 import BarSnapshot
 
-/// The Popup view: everything the current Snapshot shows, 380 points wide
+/// The Popup view: everything the current Snapshot shows, 323 points wide
 /// with a scrolling body, then "Updated <time>" from `generatedAt`, then the
 /// Footer buttons the Bar passes in (its own Refresh and Quit, which are not
 /// part of the Snapshot).
@@ -36,7 +36,12 @@ public struct BarPopupView<Footer: View>: View {
     // Computed rather than stored: a generic type cannot hold stored
     // static properties.
     /// How wide the Popup is, in points.
-    public static var width: CGFloat { 380 }
+    public static var width: CGFloat { 323 }
+
+    /// How far, in points, the children of an opened group item are
+    /// indented from their parent; each nested level adds it again, so
+    /// a child's time still sits at the Popup's right edge.
+    static var nestedIndent: CGFloat { 34 }
 
     /// How often Ticking times are redrawn, in seconds.
     public static var tickingRedrawInterval: TimeInterval { 15 }
@@ -364,7 +369,7 @@ public struct BarPopupView<Footer: View>: View {
                         groupItemView(child, path: path.appending(child.id), at: now)
                     }
                 }
-                .padding(.leading, 18)
+                .padding(.leading, Self.nestedIndent)
             }
         })
     }
@@ -511,7 +516,7 @@ private struct ColumnAlignment {
 /// A layout that places its subviews left to right, starting a new row
 /// when the next one does not fit, at each subview's own size. Used for a
 /// group item's Actions, whose labels the Bar writes and a single row in a
-/// 380-point Popup cannot always hold.
+/// 323-point Popup cannot always hold.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 
