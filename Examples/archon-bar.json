@@ -121,6 +121,7 @@
             {
               "id": "review",
               "title": "review",
+              "struck": true,
               "value": {
                 "text": "Skipped"
               }

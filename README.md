@@ -30,6 +30,8 @@ The Bar builds one `Snapshot` value after each refresh — the same value it pub
 
 The renderer also tells the Bar when its Popup opens and closes, and it calls the one action handler the Bar passes in when a person presses a button, follows a link or sends a reply from the Popup. Refresh and Quit stay the Bar's own footer buttons: the Bar passes them to `BarPopupView`, which draws them under the Popup.
 
+A `groups` Section's items open in place to their children, as archon-bar's Runs open to their nodes. A group item may carry the mark `struck` — the `GroupItem` initializer's `struck:` parameter, which defaults to false, and an optional `struck` Boolean in the Snapshot JSON. A renderer draws a struck item's title struck through and greyed, in the secondary text color, and draws its subtitle, its times, its Actions and its children exactly as for any other item. The mark applies to that item alone, not its children. A missing `struck` field means not struck, and not struck is never written, so a Snapshot with no struck items stays byte for byte the same and older Snapshots read and draw exactly as before.
+
 ## The interface a Bar adopts
 
 A Bar's Manager wires these calls into the Bar's app, its `<source>-snapshot` command and, when the Bar has settings, its `<source>-config` command:
