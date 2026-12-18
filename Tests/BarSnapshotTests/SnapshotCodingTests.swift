@@ -61,82 +61,48 @@ final class SnapshotCodingTests: XCTestCase {
     }
 
     func testAGroupItemWithStruckTrueDecodesWithTheMarkAndEncodesItBack() throws {
-        let snapshot = try Snapshot.decode(Data(struckJson.utf8))
-        guard case .groups(let groups) = snapshot.sections[0],
-              let struckItem = groups.items[0].children?.first(where: { $0.id == "build" }) else {
-            return XCTFail("the groups section holds a struck child node")
-        }
+        let snapshot = try Snapshot.decode(Data(markedJson.utf8))
+        guard let struckItem = child("build", in: snapshot) else { return }
         XCTAssertTrue(struckItem.struck, "a group item sent with struck: true carries the mark")
 
         let encoded = String(decoding: try snapshot.encodedData(), as: UTF8.self)
         XCTAssertTrue(encoded.contains("\"struck\""), "a struck group item encodes its struck key back")
         let redecoded = try Snapshot.decode(try snapshot.encodedData())
-        guard case .groups(let redecodedGroups) = redecoded.sections[0],
-              let redecodedStruck = redecodedGroups.items[0].children?.first(where: { $0.id == "build" }) else {
-            return XCTFail("the redecoded Snapshot still holds the struck child node")
-        }
+        guard let redecodedStruck = child("build", in: redecoded) else { return }
         XCTAssertTrue(redecodedStruck.struck, "the mark survives a round trip")
     }
 
     func testAGroupItemWithoutStruckDecodesAsNotStruckAndWritesNoStruckKey() throws {
-        let snapshot = try Snapshot.decode(Data(struckJson.utf8))
-        guard case .groups(let groups) = snapshot.sections[0],
-              let unstruckItem = groups.items[0].children?.first(where: { $0.id == "check" }) else {
-            return XCTFail("the groups section holds an unstruck child node")
-        }
+        let snapshot = try Snapshot.decode(Data(markedJson.utf8))
+        guard let unstruckItem = child("check", in: snapshot) else { return }
         XCTAssertFalse(unstruckItem.struck, "a missing struck field means not struck")
 
         // Encode a Snapshot holding only that unstruck item, so no struck
         // sibling in the same document can put the key in the text.
-        let unstruckOnly = Snapshot(
-            source: snapshot.source, title: snapshot.title,
-            generatedAt: snapshot.generatedAt, refreshSeconds: snapshot.refreshSeconds,
-            label: snapshot.label,
-            sections: [.groups(GroupsSection(items: [
-                GroupItem(id: "run-1", title: "factory \u{00B7} fac-example", children: [unstruckItem])
-            ]))]
-        )
-        let encoded = String(decoding: try unstruckOnly.encodedData(), as: UTF8.self)
+        let encoded = String(decoding: try snapshotHoldingOnly(unstruckItem, from: snapshot).encodedData(), as: UTF8.self)
         XCTAssertFalse(encoded.contains("struck"), "not struck is never written, so an unstruck Snapshot stays byte for byte the same")
     }
 
     func testAGroupItemWithADetailDecodesWithItAndEncodesItBack() throws {
-        let snapshot = try Snapshot.decode(Data(detailJson.utf8))
-        guard case .groups(let groups) = snapshot.sections[0],
-              let detailedItem = groups.items[0].children?.first(where: { $0.id == "work" }) else {
-            return XCTFail("the groups section holds a child node with a detail")
-        }
+        let snapshot = try Snapshot.decode(Data(markedJson.utf8))
+        guard let detailedItem = child("build", in: snapshot) else { return }
         XCTAssertEqual(detailedItem.detail, "Claude Opus 5.5 \u{00B7} high", "a group item sent with a detail carries it")
 
         let encoded = String(decoding: try snapshot.encodedData(), as: UTF8.self)
         XCTAssertTrue(encoded.contains("\"detail\""), "a group item with a detail encodes its detail key back")
         let redecoded = try Snapshot.decode(try snapshot.encodedData())
-        guard case .groups(let redecodedGroups) = redecoded.sections[0],
-              let redecodedDetailed = redecodedGroups.items[0].children?.first(where: { $0.id == "work" }) else {
-            return XCTFail("the redecoded Snapshot still holds the child node with a detail")
-        }
+        guard let redecodedDetailed = child("build", in: redecoded) else { return }
         XCTAssertEqual(redecodedDetailed.detail, "Claude Opus 5.5 \u{00B7} high", "the detail survives a round trip")
     }
 
     func testAGroupItemWithoutADetailDecodesWithNoneAndWritesNoDetailKey() throws {
-        let snapshot = try Snapshot.decode(Data(detailJson.utf8))
-        guard case .groups(let groups) = snapshot.sections[0],
-              let plainItem = groups.items[0].children?.first(where: { $0.id == "check" }) else {
-            return XCTFail("the groups section holds a child node without a detail")
-        }
+        let snapshot = try Snapshot.decode(Data(markedJson.utf8))
+        guard let plainItem = child("check", in: snapshot) else { return }
         XCTAssertNil(plainItem.detail, "a missing detail field means no detail")
 
         // Encode a Snapshot holding only that plain item, so no detailed
         // sibling in the same document can put the key in the text.
-        let plainOnly = Snapshot(
-            source: snapshot.source, title: snapshot.title,
-            generatedAt: snapshot.generatedAt, refreshSeconds: snapshot.refreshSeconds,
-            label: snapshot.label,
-            sections: [.groups(GroupsSection(items: [
-                GroupItem(id: "run-1", title: "factory \u{00B7} fac-example", children: [plainItem])
-            ]))]
-        )
-        let encoded = String(decoding: try plainOnly.encodedData(), as: UTF8.self)
+        let encoded = String(decoding: try snapshotHoldingOnly(plainItem, from: snapshot).encodedData(), as: UTF8.self)
         XCTAssertFalse(encoded.contains("detail"), "no detail is never written, so a Snapshot without details stays byte for byte the same")
     }
 
@@ -250,9 +216,10 @@ final class SnapshotCodingTests: XCTestCase {
         """
     }
 
-    /// One Snapshot whose groups item holds a struck child node beside an
-    /// unstruck one, so the struck tests check one item at a time.
-    private var struckJson: String {
+    /// One Snapshot whose groups item holds one child node that is struck
+    /// and carries a detail beside one that is neither, so the struck and
+    /// detail tests each check one behaviour at a time against one fixture.
+    private var markedJson: String {
         """
         {
           "schema": "bar-snapshot/1",
@@ -270,7 +237,7 @@ final class SnapshotCodingTests: XCTestCase {
                   "id": "run-1",
                   "title": "factory \u{00B7} fac-example",
                   "children": [
-                    { "id": "build", "title": "build", "struck": true },
+                    { "id": "build", "title": "build", "detail": "Claude Opus 5.5 \u{00B7} high", "struck": true },
                     { "id": "check", "title": "check" }
                   ]
                 }
@@ -281,35 +248,28 @@ final class SnapshotCodingTests: XCTestCase {
         """
     }
 
-    /// One Snapshot whose groups item holds a child node with a detail
-    /// beside one without, so the detail tests check one item at a time.
-    private var detailJson: String {
-        """
-        {
-          "schema": "bar-snapshot/1",
-          "source": "archon-bar",
-          "title": "Archon",
-          "generatedAt": "2026-12-13T18:00:00Z",
-          "refreshSeconds": 15,
-          "label": { "text": "1" },
-          "sections": [
-            {
-              "kind": "groups",
-              "id": "working",
-              "items": [
-                {
-                  "id": "run-1",
-                  "title": "factory \u{00B7} fac-example",
-                  "children": [
-                    { "id": "work", "title": "work", "detail": "Claude Opus 5.5 \u{00B7} high" },
-                    { "id": "check", "title": "check" }
-                  ]
-                }
-              ]
-            }
-          ]
+    /// The child node with this id in the fixture's one groups item, failing
+    /// the test at its own line when the fixture holds no such child.
+    private func child(_ id: String, in snapshot: Snapshot, file: StaticString = #filePath, line: UInt = #line) -> GroupItem? {
+        guard case .groups(let groups) = snapshot.sections[0],
+              let child = groups.items[0].children?.first(where: { $0.id == id }) else {
+            XCTFail("the groups section holds a child node \(id)", file: file, line: line)
+            return nil
         }
-        """
+        return child
+    }
+
+    /// The same Snapshot holding only this one child node, so encoding it
+    /// cannot carry a sibling's struck or detail key into the text.
+    private func snapshotHoldingOnly(_ child: GroupItem, from snapshot: Snapshot) -> Snapshot {
+        Snapshot(
+            source: snapshot.source, title: snapshot.title,
+            generatedAt: snapshot.generatedAt, refreshSeconds: snapshot.refreshSeconds,
+            label: snapshot.label,
+            sections: [.groups(GroupsSection(items: [
+                GroupItem(id: "run-1", title: "factory \u{00B7} fac-example", children: [child])
+            ]))]
+        )
     }
 
     /// One Snapshot holding an unknown Section kind, unknown fields at every
