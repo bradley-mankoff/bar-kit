@@ -549,12 +549,21 @@ public struct GroupsSection: Equatable, Codable, Sendable {
 /// `tags` are free strings; archon-bar sends project, pane and bead on each
 /// Run so the status page can group Runs. `waiting`, when present, is the
 /// item's waiting time as its own value beside its working `value`.
+///
+/// `struck`, when true, marks this item alone — not its children: a renderer
+/// draws the item's title struck through and greyed, in the secondary text
+/// color, and draws its subtitle, its times, its Actions and its children
+/// exactly as for any other item. In the JSON the mark is an optional
+/// `struck` Boolean: a missing field means not struck, and not struck is
+/// never written, so a Snapshot with no struck items stays byte for byte
+/// the same.
 public struct GroupItem: Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String
     public var subtitle: String?
     public var value: SnapshotValue?
     public var waiting: SnapshotValue?
+    public var struck: Bool
     public var tags: [String: String]?
     public var actions: [SnapshotAction]?
     public var children: [GroupItem]?
@@ -562,6 +571,7 @@ public struct GroupItem: Equatable, Sendable, Identifiable {
     public init(
         id: String, title: String, subtitle: String? = nil,
         value: SnapshotValue? = nil, waiting: SnapshotValue? = nil,
+        struck: Bool = false,
         tags: [String: String]? = nil, actions: [SnapshotAction]? = nil,
         children: [GroupItem]? = nil
     ) {
@@ -570,6 +580,7 @@ public struct GroupItem: Equatable, Sendable, Identifiable {
         self.subtitle = subtitle
         self.value = value
         self.waiting = waiting
+        self.struck = struck
         self.tags = tags
         self.actions = actions
         self.children = children
@@ -578,7 +589,7 @@ public struct GroupItem: Equatable, Sendable, Identifiable {
 
 extension GroupItem: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, title, subtitle, value, waiting, tags, actions, children
+        case id, title, subtitle, value, waiting, struck, tags, actions, children
     }
 
     public init(from decoder: Decoder) throws {
@@ -588,6 +599,7 @@ extension GroupItem: Codable {
         subtitle = try container.decodeIfPresent(String.self, forKey: .subtitle)
         value = try container.decodeIfPresent(SnapshotValue.self, forKey: .value)
         waiting = try container.decodeIfPresent(SnapshotValue.self, forKey: .waiting)
+        struck = try container.decodeIfPresent(Bool.self, forKey: .struck) ?? false
         tags = try container.decodeIfPresent([String: String].self, forKey: .tags)
         // An Action kind this reader does not know is skipped, not fatal.
         actions = try container.decodeIfPresent([Lossy<SnapshotAction>].self, forKey: .actions)?
@@ -602,6 +614,9 @@ extension GroupItem: Codable {
         try container.encodeIfPresent(subtitle, forKey: .subtitle)
         try container.encodeIfPresent(value, forKey: .value)
         try container.encodeIfPresent(waiting, forKey: .waiting)
+        // Not struck is never written, so a Snapshot with no struck items
+        // stays byte for byte the same as one written before the mark existed.
+        try container.encodeIfPresent(struck ? true : nil, forKey: .struck)
         try container.encodeIfPresent(tags, forKey: .tags)
         try container.encodeIfPresent(actions, forKey: .actions)
         try container.encodeIfPresent(children, forKey: .children)
