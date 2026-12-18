@@ -1031,10 +1031,17 @@ final class BarKitUITests: XCTestCase {
                 "\(source)'s Popup — figures, meters, links and notices — renders to an image"
             )
             XCTAssertEqual(
-                image.size.width, 380,
-                "\(source)'s Popup is 380 points wide"
+                image.size.width, 323,
+                "\(source)'s Popup is 323 points wide"
             )
         }
+    }
+
+    func testTheIndentOfAnOpenedGroupItemsChildrenIs34Points() {
+        XCTAssertEqual(
+            BarPopupView<EmptyView>.nestedIndent, 34,
+            "the children of an opened group item are indented 34 points from their parent, each nested level adding the same indent"
+        )
     }
 
     @MainActor
