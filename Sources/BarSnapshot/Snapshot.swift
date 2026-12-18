@@ -551,16 +551,28 @@ public struct GroupsSection: Equatable, Codable, Sendable {
 /// item's waiting time as its own value beside its working `value`.
 ///
 /// `struck`, when true, marks this item alone — not its children: a renderer
-/// draws the item's title struck through and greyed, in the secondary text
-/// color, and draws its subtitle, its times, its Actions and its children
-/// exactly as for any other item. In the JSON the mark is an optional
-/// `struck` Boolean: a missing field means not struck, and not struck is
-/// never written, so a Snapshot with no struck items stays byte for byte
-/// the same.
+/// draws the item's title greyed, in the secondary text color, with the
+/// strikethrough line drawn in the primary text color so the line stands
+/// out against the greyed title, and draws its detail, its subtitle, its
+/// times, its Actions and its children exactly as for any other item. In the
+/// JSON the mark is an optional `struck` Boolean: a missing field means not
+/// struck, and not struck is never written, so a Snapshot with no struck
+/// items stays byte for byte the same.
+///
+/// `detail` is one short text a renderer draws on the item's title line,
+/// right after the title, in the subtitle's caption size and secondary
+/// color, limited to one line and cut at its end with "…" when the row
+/// runs short of room — the title keeps its full width first, and the
+/// item's times stay at the right edge. An item may carry both a detail
+/// and a subtitle; the subtitle keeps its own line under the title. In
+/// the JSON `detail` is an optional string: a missing field means no
+/// detail, and no detail is never written, so a Snapshot with no details
+/// stays byte for byte the same and older Snapshots read exactly as before.
 public struct GroupItem: Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String
     public var subtitle: String?
+    public var detail: String?
     public var value: SnapshotValue?
     public var waiting: SnapshotValue?
     public var struck: Bool
@@ -569,7 +581,7 @@ public struct GroupItem: Equatable, Sendable, Identifiable {
     public var children: [GroupItem]?
 
     public init(
-        id: String, title: String, subtitle: String? = nil,
+        id: String, title: String, subtitle: String? = nil, detail: String? = nil,
         value: SnapshotValue? = nil, waiting: SnapshotValue? = nil,
         struck: Bool = false,
         tags: [String: String]? = nil, actions: [SnapshotAction]? = nil,
@@ -578,6 +590,7 @@ public struct GroupItem: Equatable, Sendable, Identifiable {
         self.id = id
         self.title = title
         self.subtitle = subtitle
+        self.detail = detail
         self.value = value
         self.waiting = waiting
         self.struck = struck
@@ -589,7 +602,7 @@ public struct GroupItem: Equatable, Sendable, Identifiable {
 
 extension GroupItem: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, title, subtitle, value, waiting, struck, tags, actions, children
+        case id, title, subtitle, detail, value, waiting, struck, tags, actions, children
     }
 
     public init(from decoder: Decoder) throws {
@@ -597,6 +610,7 @@ extension GroupItem: Codable {
         id = try container.decode(String.self, forKey: .id)
         title = try container.decode(String.self, forKey: .title)
         subtitle = try container.decodeIfPresent(String.self, forKey: .subtitle)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail)
         value = try container.decodeIfPresent(SnapshotValue.self, forKey: .value)
         waiting = try container.decodeIfPresent(SnapshotValue.self, forKey: .waiting)
         struck = try container.decodeIfPresent(Bool.self, forKey: .struck) ?? false
@@ -612,6 +626,9 @@ extension GroupItem: Codable {
         try container.encode(id, forKey: .id)
         try container.encode(title, forKey: .title)
         try container.encodeIfPresent(subtitle, forKey: .subtitle)
+        // No detail is never written, so a Snapshot with no details stays
+        // byte for byte the same as one written before the field existed.
+        try container.encodeIfPresent(detail, forKey: .detail)
         try container.encodeIfPresent(value, forKey: .value)
         try container.encodeIfPresent(waiting, forKey: .waiting)
         // Not struck is never written, so a Snapshot with no struck items

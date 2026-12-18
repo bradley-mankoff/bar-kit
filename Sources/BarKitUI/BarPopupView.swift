@@ -1,7 +1,7 @@
 import SwiftUI
 import BarSnapshot
 
-/// The Popup view: everything the current Snapshot shows, 323 points wide
+/// The Popup view: everything the current Snapshot shows, 380 points wide
 /// with a scrolling body, then "Updated <time>" from `generatedAt`, then the
 /// Footer buttons the Bar passes in (its own Refresh and Quit, which are not
 /// part of the Snapshot).
@@ -36,7 +36,7 @@ public struct BarPopupView<Footer: View>: View {
     // Computed rather than stored: a generic type cannot hold stored
     // static properties.
     /// How wide the Popup is, in points.
-    public static var width: CGFloat { 323 }
+    public static var width: CGFloat { 380 }
 
     /// How far, in points, the children of an opened group item are
     /// indented from their parent; each nested level adds it again, so
@@ -281,14 +281,15 @@ public struct BarPopupView<Footer: View>: View {
     // MARK: - Groups and their Actions
 
     /// One group item, and recursively its children when it is open: its
-    /// title — struck through and greyed when the item is `struck` — its
-    /// subtitle, the working Ticking time against its waiting time,
-    /// and its Actions — and, for the item a reply is pending on, the
-    /// one-line field the reply asks for. The item's tags are not drawn:
-    /// they exist so the status page can group Runs, and the person in
-    /// the Popup never needs the raw `bead: … · pane: …` line. A child
-    /// whose own children are open shows them nested under it, indented
-    /// under their parent.
+    /// title — greyed, with its strikethrough line in the primary color,
+    /// when the item is `struck` — with its detail on the same line after
+    /// the title, its subtitle on its own line under the title, the
+    /// working Ticking time against its waiting time, and its Actions —
+    /// and, for the item a reply is pending on, the one-line field the
+    /// reply asks for. The item's tags are not drawn: they exist so the
+    /// status page can group Runs, and the person in the Popup never needs
+    /// the raw `bead: … · pane: …` line. A child whose own children are
+    /// open shows them nested under it, indented under their parent.
     // AnyView rather than some View: this row recurses into its children,
     // and Swift cannot infer an opaque type that names itself.
     private func groupItemView(_ item: GroupItem, path: GroupItemPath, at now: Date) -> AnyView {
@@ -310,13 +311,28 @@ public struct BarPopupView<Footer: View>: View {
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     // A struck item's title alone is struck through and greyed:
-                    // its subtitle, times, Actions and children below are drawn
-                    // exactly as for any other item, and the mark does not reach
-                    // its children.
-                    Text(item.title)
-                        .font(.callout)
-                        .strikethrough(item.struck)
-                        .foregroundColor(item.struck ? .secondary : .primary)
+                    // its text stays in the secondary color, while the
+                    // strikethrough line itself is drawn in the primary
+                    // color so the line stands out against the greyed title.
+                    // Its detail, subtitle, times, Actions and children are
+                    // drawn exactly as for any other item, and the mark does
+                    // not reach its children. The title keeps its full width
+                    // before the detail gets any: when the row runs short of
+                    // room the detail is cut, never the title for its sake.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(item.title)
+                            .font(.callout)
+                            .strikethrough(item.struck, color: .primary)
+                            .foregroundColor(item.struck ? .secondary : .primary)
+                            .layoutPriority(1)
+                        if let detail = item.detail {
+                            Text(detail)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
                     if let subtitle = item.subtitle {
                         Text(subtitle).font(.caption).foregroundColor(.secondary)
                     }
@@ -516,7 +532,7 @@ private struct ColumnAlignment {
 /// A layout that places its subviews left to right, starting a new row
 /// when the next one does not fit, at each subview's own size. Used for a
 /// group item's Actions, whose labels the Bar writes and a single row in a
-/// 323-point Popup cannot always hold.
+/// 380-point Popup cannot always hold.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 

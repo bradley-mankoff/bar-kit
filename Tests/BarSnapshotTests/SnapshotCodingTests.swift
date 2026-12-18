@@ -100,6 +100,51 @@ final class SnapshotCodingTests: XCTestCase {
         XCTAssertFalse(encoded.contains("struck"), "not struck is never written, so an unstruck Snapshot stays byte for byte the same")
     }
 
+    func testAGroupItemWithADetailDecodesWithItAndEncodesItBack() throws {
+        let snapshot = try Snapshot.decode(Data(detailJson.utf8))
+        guard case .groups(let groups) = snapshot.sections[0],
+              let detailedItem = groups.items[0].children?.first(where: { $0.id == "work" }) else {
+            return XCTFail("the groups section holds a child node with a detail")
+        }
+        XCTAssertEqual(detailedItem.detail, "Claude Opus 5.5 \u{00B7} high", "a group item sent with a detail carries it")
+
+        let encoded = String(decoding: try snapshot.encodedData(), as: UTF8.self)
+        XCTAssertTrue(encoded.contains("\"detail\""), "a group item with a detail encodes its detail key back")
+        let redecoded = try Snapshot.decode(try snapshot.encodedData())
+        guard case .groups(let redecodedGroups) = redecoded.sections[0],
+              let redecodedDetailed = redecodedGroups.items[0].children?.first(where: { $0.id == "work" }) else {
+            return XCTFail("the redecoded Snapshot still holds the child node with a detail")
+        }
+        XCTAssertEqual(redecodedDetailed.detail, "Claude Opus 5.5 \u{00B7} high", "the detail survives a round trip")
+    }
+
+    func testAGroupItemWithoutADetailDecodesWithNoneAndWritesNoDetailKey() throws {
+        let snapshot = try Snapshot.decode(Data(detailJson.utf8))
+        guard case .groups(let groups) = snapshot.sections[0],
+              let plainItem = groups.items[0].children?.first(where: { $0.id == "check" }) else {
+            return XCTFail("the groups section holds a child node without a detail")
+        }
+        XCTAssertNil(plainItem.detail, "a missing detail field means no detail")
+
+        // Encode a Snapshot holding only that plain item, so no detailed
+        // sibling in the same document can put the key in the text.
+        let plainOnly = Snapshot(
+            source: snapshot.source, title: snapshot.title,
+            generatedAt: snapshot.generatedAt, refreshSeconds: snapshot.refreshSeconds,
+            label: snapshot.label,
+            sections: [.groups(GroupsSection(items: [
+                GroupItem(id: "run-1", title: "factory \u{00B7} fac-example", children: [plainItem])
+            ]))]
+        )
+        let encoded = String(decoding: try plainOnly.encodedData(), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("detail"), "no detail is never written, so a Snapshot without details stays byte for byte the same")
+    }
+
+    func testAGroupItemInitializerDefaultsDetailToNone() {
+        let item = GroupItem(id: "work", title: "work")
+        XCTAssertNil(item.detail, "existing callers that pass no detail get none, unchanged")
+    }
+
     func testAListCellWrittenAsASnapshotValueDecodes() throws {
         let snapshot = try Snapshot.decode(Data(unknownWordsJson.utf8))
         guard case .list(let list) = snapshot.sections[3] else {
@@ -226,6 +271,37 @@ final class SnapshotCodingTests: XCTestCase {
                   "title": "factory \u{00B7} fac-example",
                   "children": [
                     { "id": "build", "title": "build", "struck": true },
+                    { "id": "check", "title": "check" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+        """
+    }
+
+    /// One Snapshot whose groups item holds a child node with a detail
+    /// beside one without, so the detail tests check one item at a time.
+    private var detailJson: String {
+        """
+        {
+          "schema": "bar-snapshot/1",
+          "source": "archon-bar",
+          "title": "Archon",
+          "generatedAt": "2026-12-13T18:00:00Z",
+          "refreshSeconds": 15,
+          "label": { "text": "1" },
+          "sections": [
+            {
+              "kind": "groups",
+              "id": "working",
+              "items": [
+                {
+                  "id": "run-1",
+                  "title": "factory \u{00B7} fac-example",
+                  "children": [
+                    { "id": "work", "title": "work", "detail": "Claude Opus 5.5 \u{00B7} high" },
                     { "id": "check", "title": "check" }
                   ]
                 }
