@@ -86,6 +86,15 @@ final class ExampleSnapshotTests: XCTestCase {
         }
     }
 
+    func testTheArchonBarExampleHoldsAStruckChildNode() throws {
+        let archon = try example("archon-bar")
+        let struck = groupItems(in: archon).filter(\.struck)
+        XCTAssertEqual(
+            struck.map(\.id), ["review"],
+            "archon-bar's Example holds one struck child node — the skipped review step — for both renderers to test against"
+        )
+    }
+
     func testSectionsMayCarryIdTitleAndSubtitle() throws {
         let usage = try example("usage-bar")
         let claude = usage.sections.first { $0.id == "claude" }

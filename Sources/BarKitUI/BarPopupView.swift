@@ -275,8 +275,9 @@ public struct BarPopupView<Footer: View>: View {
 
     // MARK: - Groups and their Actions
 
-    /// One group item, and recursively its children when it is open: title
-    /// and subtitle, the working Ticking time against its waiting time,
+    /// One group item, and recursively its children when it is open: its
+    /// title — struck through and greyed when the item is `struck` — its
+    /// subtitle, the working Ticking time against its waiting time,
     /// and its Actions — and, for the item a reply is pending on, the
     /// one-line field the reply asks for. The item's tags are not drawn:
     /// they exist so the status page can group Runs, and the person in
@@ -303,7 +304,14 @@ public struct BarPopupView<Footer: View>: View {
                     .accessibilityLabel(expanded ? "Close \(item.title)" : "Open \(item.title)")
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title).font(.callout)
+                    // A struck item's title alone is struck through and greyed:
+                    // its subtitle, times, Actions and children below are drawn
+                    // exactly as for any other item, and the mark does not reach
+                    // its children.
+                    Text(item.title)
+                        .font(.callout)
+                        .strikethrough(item.struck)
+                        .foregroundColor(item.struck ? .secondary : .primary)
                     if let subtitle = item.subtitle {
                         Text(subtitle).font(.caption).foregroundColor(.secondary)
                     }
